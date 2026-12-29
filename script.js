@@ -538,6 +538,7 @@ function getPlatformRects() {
 function resetGame(levelNum = gameState.level) {
   gameState.level = levelNum;
   platformDefs = levelNum === 2 ? level2Platforms : level1Platforms;
+  polarityBlocks = levelNum === 2 ? level2PolarityBlocks : level1PolarityBlocks;
 
   const startPlatform = platformDefs[levelNum === 2 ? 0 : 1];
   player.x = (startPlatform.x + startPlatform.w * 0.5) * width - player.w * 0.5;
@@ -550,8 +551,8 @@ function resetGame(levelNum = gameState.level) {
   gameState.score = 0;
   gameState.altitude = 0;
   gameState.elapsed = 0;
-  gameState.timeLimit = 0;
-  gameState.timeLeft = 0;
+  gameState.timeLimit = levelNum === 2 ? 60 : 0;
+  gameState.timeLeft = gameState.timeLimit;
   gameState.mode = GAME_STATES.PLAYING;
   gameState.tutorial.hypsometerAligned = false;
   gameState.tutorial.elevationMeasured = false;
@@ -597,6 +598,18 @@ function updatePhysics(dt) {
   if (gameState.mode !== GAME_STATES.PLAYING) return;
 
   gameState.elapsed += dt;
+
+  // Tighter Level 2 countdown timer
+  if (gameState.timeLimit > 0 && !gameState.level2.completed) {
+    gameState.timeLeft = Math.max(0, gameState.timeLeft - dt);
+    if (gameState.timeLeft <= 0) {
+      gameState.mode = GAME_STATES.GAME_OVER;
+      if (gameState.score + gameState.altitude > gameState.bestScore) {
+        gameState.bestScore = gameState.score + gameState.altitude;
+      }
+      return;
+    }
+  }
 
   // Horizontal acceleration
   if (input.left) {
@@ -1042,7 +1055,7 @@ function drawHypsometer(time) {
 
 // ---------- Entity & HUD Rendering ----------
 // Polarity blocks (+ positive amber, - negative cyan)
-const polarityBlocks = [
+const level1PolarityBlocks = [
   { id: "p1", x: 0.14, y: 0.62, w: 0.045, h: 0.06, polarity: "+", matched: false },
   { id: "n1", x: 0.21, y: 0.62, w: 0.045, h: 0.06, polarity: "-", matched: false },
   { id: "p2", x: 0.56, y: 0.36, w: 0.045, h: 0.06, polarity: "+", matched: false },
@@ -1050,6 +1063,20 @@ const polarityBlocks = [
   { id: "p3", x: 0.39, y: 0.21, w: 0.045, h: 0.06, polarity: "+", matched: false },
   { id: "n3", x: 0.46, y: 0.21, w: 0.045, h: 0.06, polarity: "-", matched: false },
 ];
+
+// Level 2: tighter staggered block pairs across split lanes
+const level2PolarityBlocks = [
+  { id: "l2p1", x: 0.14, y: 0.58, w: 0.042, h: 0.056, polarity: "+", matched: false },
+  { id: "l2n1", x: 0.22, y: 0.54, w: 0.042, h: 0.056, polarity: "-", matched: false },
+  { id: "l2p2", x: 0.12, y: 0.33, w: 0.042, h: 0.056, polarity: "+", matched: false },
+  { id: "l2n2", x: 0.2, y: 0.29, w: 0.042, h: 0.056, polarity: "-", matched: false },
+  { id: "l2p3", x: 0.66, y: 0.44, w: 0.042, h: 0.056, polarity: "+", matched: false },
+  { id: "l2n3", x: 0.74, y: 0.4, w: 0.042, h: 0.056, polarity: "-", matched: false },
+  { id: "l2p4", x: 0.58, y: 0.18, w: 0.042, h: 0.056, polarity: "+", matched: false },
+  { id: "l2n4", x: 0.66, y: 0.18, w: 0.042, h: 0.056, polarity: "-", matched: false },
+];
+
+let polarityBlocks = level1PolarityBlocks;
 
 function getPolarityBlockRects() {
   return polarityBlocks.map((b) => ({
@@ -1431,8 +1458,17 @@ function drawHUD() {
 
   if (gameState.mode === GAME_STATES.PLAYING || gameState.mode === GAME_STATES.PAUSED) {
     ctx.textAlign = "right";
-    ctx.fillStyle = "rgba(255, 230, 205, 0.92)";
-    ctx.fillText(`LVL ${gameState.level}  •  Score: ${gameState.score}   Max: ${gameState.altitude}m`, width - 18, 14);
+    const timerText =
+      gameState.timeLimit > 0 ? `  •  Time: ${Math.ceil(gameState.timeLeft)}s` : "";
+    ctx.fillStyle =
+      gameState.timeLimit > 0 && gameState.timeLeft <= 15
+        ? "#ff8f70"
+        : "rgba(255, 230, 205, 0.92)";
+    ctx.fillText(
+      `LVL ${gameState.level}  •  Score: ${gameState.score}   Max: ${gameState.altitude}m${timerText}`,
+      width - 18,
+      14
+    );
     ctx.font = "500 11px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
     ctx.fillStyle = "rgba(255, 200, 155, 0.7)";
     ctx.fillText("A/D: Move • Space: Jump • 1/2: Level • P: Pause", width - 18, 34);

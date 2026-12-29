@@ -546,6 +546,8 @@ const GAME_STATES = {
   TITLE: "TITLE",
   PLAYING: "PLAYING",
   PAUSED: "PAUSED",
+  LEVEL_COMPLETE: "LEVEL_COMPLETE",
+  VICTORY: "VICTORY",
   GAME_OVER: "GAME_OVER",
 };
 
@@ -866,6 +868,7 @@ function updatePhysics(dt) {
       if (gameState.score + gameState.altitude > gameState.bestScore) {
         gameState.bestScore = gameState.score + gameState.altitude;
       }
+      gameState.mode = GAME_STATES.LEVEL_COMPLETE;
     }
   }
 
@@ -886,6 +889,7 @@ function updatePhysics(dt) {
       if (gameState.score + gameState.altitude > gameState.bestScore) {
         gameState.bestScore = gameState.score + gameState.altitude;
       }
+      gameState.mode = GAME_STATES.VICTORY;
     }
   }
 }
@@ -1973,6 +1977,51 @@ function drawStartMenu() {
 
   if (gameState.mode === GAME_STATES.TITLE) {
     drawStartMenu();
+  } else if (gameState.mode === GAME_STATES.LEVEL_COMPLETE) {
+    ctx.fillStyle = "rgba(8, 18, 12, 0.68)";
+    ctx.fillRect(0, 0, width, height);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#8cf0b2";
+    ctx.font = "700 38px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText("Level 1 Complete!", width / 2, height * 0.36);
+
+    ctx.fillStyle = "#ffe6cc";
+    ctx.font = "500 18px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText(
+      `Score: ${gameState.score} (+250 Bonus)  •  Max Altitude: ${gameState.altitude}m`,
+      width / 2,
+      height * 0.47
+    );
+    ctx.fillStyle = "rgba(255, 224, 150, 0.92)";
+    ctx.font = "600 16px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText("Press Enter, Space, or Click for Level 2", width / 2, height * 0.57);
+  } else if (gameState.mode === GAME_STATES.VICTORY) {
+    ctx.fillStyle = "rgba(18, 12, 4, 0.72)";
+    ctx.fillRect(0, 0, width, height);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#ffe066";
+    ctx.font = "700 42px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText("Victory!", width / 2, height * 0.34);
+
+    ctx.fillStyle = "#ffe6cc";
+    ctx.font = "500 18px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText(
+      `Final Score: ${gameState.score}  •  Time Bonus: +${gameState.timeBonus}`,
+      width / 2,
+      height * 0.45
+    );
+    ctx.fillStyle = "rgba(255, 210, 165, 0.88)";
+    ctx.font = "500 16px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText(
+      `Max Altitude: ${gameState.altitude}m  •  Best: ${gameState.bestScore}`,
+      width / 2,
+      height * 0.52
+    );
+    ctx.fillStyle = "rgba(255, 232, 160, 0.95)";
+    ctx.font = "600 16px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText("Press Enter, Space, or Click to Play Again", width / 2, height * 0.62);
   } else if (gameState.mode === GAME_STATES.PAUSED) {
     ctx.fillStyle = "rgba(8, 4, 5, 0.5)";
     ctx.fillRect(0, 0, width, height);
@@ -2011,15 +2060,25 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "ArrowLeft" || e.code === "KeyA") input.left = true;
   if (e.code === "ArrowRight" || e.code === "KeyD") input.right = true;
   if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
-    if (gameState.mode === GAME_STATES.TITLE || gameState.mode === GAME_STATES.GAME_OVER) {
+    if (gameState.mode === GAME_STATES.LEVEL_COMPLETE) {
+      resetGame(2);
+    } else if (gameState.mode === GAME_STATES.VICTORY) {
+      resetGame(1);
+    } else if (gameState.mode === GAME_STATES.TITLE || gameState.mode === GAME_STATES.GAME_OVER) {
       resetGame();
     } else {
       input.jump = true;
     }
     e.preventDefault();
   }
-  if (e.code === "Enter" && (gameState.mode === GAME_STATES.TITLE || gameState.mode === GAME_STATES.GAME_OVER)) {
-    resetGame();
+  if (e.code === "Enter") {
+    if (gameState.mode === GAME_STATES.LEVEL_COMPLETE) {
+      resetGame(2);
+    } else if (gameState.mode === GAME_STATES.VICTORY) {
+      resetGame(1);
+    } else if (gameState.mode === GAME_STATES.TITLE || gameState.mode === GAME_STATES.GAME_OVER) {
+      resetGame();
+    }
   }
   if (e.code === "KeyP" || e.code === "Escape") {
     if (gameState.mode === GAME_STATES.TITLE && gameState.menuView !== "MAIN") {
@@ -2159,6 +2218,16 @@ canvas.addEventListener("click", (e) => {
 
   if (hitHypsometer) {
     triggerHypsometerValve();
+    return;
+  }
+
+  if (gameState.mode === GAME_STATES.LEVEL_COMPLETE) {
+    resetGame(2);
+    return;
+  }
+
+  if (gameState.mode === GAME_STATES.VICTORY) {
+    resetGame(1);
     return;
   }
 

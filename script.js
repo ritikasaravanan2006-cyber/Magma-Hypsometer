@@ -432,27 +432,419 @@ function drawVolcanicLighting(time) {
   ctx.fillRect(0, 0, width, height);
 }
 
-let lastTime = performance.now();
+// ---------- Game State Management ----------
+const GAME_STATES = {
+  TITLE: "TITLE",
+  PLAYING: "PLAYING",
+  PAUSED: "PAUSED",
+  GAME_OVER: "GAME_OVER",
+};
 
-function render(now) {
-  const dt = Math.min((now - lastTime) / 1000, 0.1);
+const gameState = {
+  mode: GAME_STATES.TITLE,
+  score: 0,
+  bestScore: 0,
+  altitude: 0,
+  elapsed: 0,
+};
+
+const input = {
+  left: false,
+  right: false,
+  jump: false,
+};
+
+const PHYSICS = {
+  gravity: 1380,
+  moveAccel: 2200,
+  maxSpeedX: 310,
+  jumpVelocity: -560,
+  groundFriction: 0.82,
+  airDrag: 0.94,
+  fixedDt: 1 / 60,
+};
+
+const player = {
+  x: 0.5, // normalized during init, converted to px in resetGame
+  y: 0.65,
+  w: 26,
+  h: 34,
+  vx: 0,
+  vy: 0,
+  onGround: false,
+  facing: 1,
+};
+
+// Basalt ledges (normalized coordinates for responsive scaling)
+const platformDefs = [
+  { x: 0.08, y: 0.72, w: 0.18, h: 0.032 },
+  { x: 0.38, y: 0.68, w: 0.24, h: 0.032 },
+  { x: 0.72, y: 0.64, w: 0.2, h: 0.032 },
+  { x: 0.18, y: 0.52, w: 0.2, h: 0.032 },
+  { x: 0.54, y: 0.46, w: 0.2, h: 0.032 },
+  { x: 0.34, y: 0.31, w: 0.22, h: 0.032 },
+];
+
+// Thermal pressure orbs (hypsometer readings)
+const orbDefs = [
+  { x: 0.17, y: 0.65, r: 9, collected: false },
+  { x: 0.82, y: 0.57, r: 9, collected: false },
+  { x: 0.28, y: 0.45, r: 9, collected: false },
+  { x: 0.64, y: 0.39, r: 9, collected: false },
+  { x: 0.45, y: 0.24, r: 9, collected: false },
+];
+
+function getPlatformRects() {
+  return platformDefs.map((p) => ({
+    x: p.x * width,
+    y: p.y * height,
+    w: p.w * width,
+    h: Math.max(14, p.h * height),
+  }));
+}
+
+function resetGame() {
+  const startPlatform = platformDefs[1];
+  player.x = (startPlatform.x + startPlatform.w * 0.5) * width - player.w * 0.5;
+  player.y = startPlatform.y * height - player.h;
+  player.vx = 0;
+  player.vy = 0;
+  player.onGround = true;
+  player.facing = 1;
+
+  gameState.score = 0;
+  gameState.altitude = 0;
+  gameState.elapsed = 0;
+  gameState.mode = GAME_STATES.PLAYING;
+
+  for (const orb of orbDefs) {
+    orb.collected = false;
+  }
+}
+
+function togglePause() {
+  if (gameState.mode === GAME_STATES.PLAYING) {
+    gameState.mode = GAME_STATES.PAUSED;
+  } else if (gameState.mode === GAME_STATES.PAUSED) {
+    gameState.mode = GAME_STATES.PLAYING;
+  }
+}
+
+// ---------- Collision Helpers ----------
+function rectsOverlap(a, b) {
+  return (
+    a.x < b.x + b.w &&
+    a.x + a.w > b.x &&
+    a.y < b.y + b.h &&
+    a.y + a.h > b.y
+  );
+}
+
+function circleIntersectsRect(cx, cy, r, rect) {
+  const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
+  const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
+  const dx = cx - closestX;
+  const dy = cy - closestY;
+  return dx * dx + dy * dy <= r * r;
+}
+
+// ---------- Physics Update ----------
+function updatePhysics(dt) {
+  if (gameState.mode !== GAME_STATES.PLAYING) return;
+
+  gameState.elapsed += dt;
+
+  // Horizontal acceleration
+  if (input.left) {
+    player.vx -= PHYSICS.moveAccel * dt;
+    player.facing = -1;
+  }
+  if (input.right) {
+    player.vx += PHYSICS.moveAccel * dt;
+    player.facing = 1;
+  }
+
+  // Clamp horizontal speed
+  if (player.vx > PHYSICS.maxSpeedX) player.vx = PHYSICS.maxSpeedX;
+  if (player.vx < -PHYSICS.maxSpeedX) player.vx = -PHYSICS.maxSpeedX;
+
+  // Friction / drag
+  if (!input.left && !input.right) {
+    player.vx *= player.onGround ? PHYSICS.groundFriction : PHYSICS.airDrag;
+    if (Math.abs(player.vx) < 4) player.vx = 0;
+  }
+
+  // Jump
+  if (input.jump && player.onGround) {
+    player.vy = PHYSICS.jumpVelocity;
+    player.onGround = false;
+  }
+
+  // Gravity
+  player.vy += PHYSICS.gravity * dt;
+
+  const prevY = player.y;
+  player.x += player.vx * dt;
+  player.y += player.vy * dt;
+
+  // Cavern wall bounds
+  const minX = 10;
+  const maxX = width - player.w - 10;
+  if (player.x < minX) {
+    player.x = minX;
+    player.vx = 0;
+  } else if (player.x > maxX) {
+    player.x = maxX;
+    player.vx = 0;
+  }
+
+  // Ceiling bound
+  const ceilingY = height * 0.08;
+  if (player.y < ceilingY) {
+    player.y = ceilingY;
+    if (player.vy < 0) player.vy = 0;
+  }
+
+  // Platform collision detection (landing from above)
+  player.onGround = false;
+  const platforms = getPlatformRects();
+  for (const plat of platforms) {
+    if (
+      player.vy >= 0 &&
+      prevY + player.h <= plat.y + 10 &&
+      rectsOverlap(player, plat)
+    ) {
+      player.y = plat.y - player.h;
+      player.vy = 0;
+      player.onGround = true;
+    }
+  }
+
+  // Track altitude (higher up = higher altitude)
+  const currentAlt = Math.max(0, Math.round((height * 0.87 - (player.y + player.h)) * 0.5));
+  if (currentAlt > gameState.altitude) {
+    gameState.altitude = currentAlt;
+  }
+
+  // Thermal orb collection
+  let collectedCount = 0;
+  for (const orb of orbDefs) {
+    if (orb.collected) {
+      collectedCount++;
+      continue;
+    }
+    const ox = orb.x * width;
+    const oy = orb.y * height;
+    if (circleIntersectsRect(ox, oy, orb.r, player)) {
+      orb.collected = true;
+      collectedCount++;
+      gameState.score += 100;
+    }
+  }
+
+  // Respawn orbs once all are collected
+  if (collectedCount === orbDefs.length) {
+    for (const orb of orbDefs) orb.collected = false;
+  }
+
+  // Lava hazard collision -> GAME_OVER
+  const lavaSurfaceY = height * 0.875;
+  if (player.y + player.h >= lavaSurfaceY) {
+    player.y = lavaSurfaceY - player.h;
+    gameState.mode = GAME_STATES.GAME_OVER;
+    if (gameState.score + gameState.altitude > gameState.bestScore) {
+      gameState.bestScore = gameState.score + gameState.altitude;
+    }
+  }
+}
+
+// ---------- Entity & HUD Rendering ----------
+function drawPlatforms() {
+  const platforms = getPlatformRects();
+  for (const plat of platforms) {
+    ctx.fillStyle = "#22181a";
+    ctx.fillRect(plat.x, plat.y, plat.w, plat.h);
+
+    ctx.fillStyle = "rgba(255, 138, 56, 0.35)";
+    ctx.fillRect(plat.x, plat.y, plat.w, 3);
+
+    ctx.strokeStyle = "#0e090a";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(plat.x, plat.y, plat.w, plat.h);
+  }
+}
+
+function drawOrbs(time) {
+  for (let i = 0; i < orbDefs.length; i++) {
+    const orb = orbDefs[i];
+    if (orb.collected) continue;
+    const ox = orb.x * width;
+    const oy = orb.y * height + Math.sin(time * 3.5 + i) * 4;
+
+    const glow = ctx.createRadialGradient(ox, oy, 2, ox, oy, orb.r * 2.4);
+    glow.addColorStop(0, "rgba(255, 240, 160, 0.9)");
+    glow.addColorStop(0.5, "rgba(255, 140, 32, 0.4)");
+    glow.addColorStop(1, "rgba(255, 80, 0, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(ox, oy, orb.r * 2.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#ffe699";
+    ctx.beginPath();
+    ctx.arc(ox, oy, orb.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawPlayer() {
+  // Subtle glow behind player
+  const cx = player.x + player.w * 0.5;
+  const cy = player.y + player.h * 0.5;
+  const aura = ctx.createRadialGradient(cx, cy, 4, cx, cy, player.h * 1.1);
+  aura.addColorStop(0, "rgba(255, 190, 95, 0.3)");
+  aura.addColorStop(1, "rgba(255, 100, 20, 0)");
+  ctx.fillStyle = aura;
+  ctx.beginPath();
+  ctx.arc(cx, cy, player.h * 1.1, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Body capsule
+  ctx.fillStyle = "#e8d5c4";
+  ctx.fillRect(player.x, player.y + 6, player.w, player.h - 6);
+  ctx.fillStyle = "#ff7b29";
+  ctx.fillRect(player.x + 2, player.y + 2, player.w - 4, 10);
+
+  // Visor facing direction
+  const visorX = player.facing > 0 ? player.x + player.w - 11 : player.x + 3;
+  ctx.fillStyle = "#1b1416";
+  ctx.fillRect(visorX, player.y + 5, 8, 5);
+}
+
+function drawHUD() {
+  ctx.save();
+  ctx.font = "600 14px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.textBaseline = "top";
+
+  if (gameState.mode === GAME_STATES.PLAYING || gameState.mode === GAME_STATES.PAUSED) {
+    ctx.textAlign = "left";
+    ctx.fillStyle = "rgba(255, 230, 205, 0.92)";
+    ctx.fillText(`Score: ${gameState.score}   Altitude: ${gameState.altitude}m`, 18, 14);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "rgba(255, 200, 155, 0.72)";
+    ctx.fillText("A/D or Arrows: Move  •  Space: Jump  •  P: Pause", width - 18, 14);
+  }
+
+  if (gameState.mode === GAME_STATES.TITLE) {
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#ffe6cc";
+    ctx.font = "700 40px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText("Magma Hypsometer", width / 2, height * 0.36);
+
+    ctx.fillStyle = "rgba(255, 210, 165, 0.9)";
+    ctx.font = "500 18px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText("Press Enter, Space, or Click to Start", width / 2, height * 0.46);
+  } else if (gameState.mode === GAME_STATES.PAUSED) {
+    ctx.fillStyle = "rgba(8, 4, 5, 0.5)";
+    ctx.fillRect(0, 0, width, height);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#ffe6cc";
+    ctx.font = "700 32px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText("Paused", width / 2, height * 0.46);
+    ctx.font = "500 16px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText("Press P to Resume", width / 2, height * 0.54);
+  } else if (gameState.mode === GAME_STATES.GAME_OVER) {
+    ctx.fillStyle = "rgba(20, 4, 2, 0.58)";
+    ctx.fillRect(0, 0, width, height);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#ffb380";
+    ctx.font = "700 36px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText("Melted in the Lava!", width / 2, height * 0.4);
+
+    ctx.fillStyle = "#ffe6cc";
+    ctx.font = "500 18px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText(
+      `Score: ${gameState.score}  •  Max Altitude: ${gameState.altitude}m  •  Best: ${gameState.bestScore}`,
+      width / 2,
+      height * 0.49
+    );
+    ctx.fillStyle = "rgba(255, 210, 165, 0.9)";
+    ctx.font = "500 16px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText("Press Enter, Space, or Click to Restart", width / 2, height * 0.58);
+  }
+  ctx.restore();
+}
+
+// ---------- Input Listeners ----------
+window.addEventListener("keydown", (e) => {
+  if (e.code === "ArrowLeft" || e.code === "KeyA") input.left = true;
+  if (e.code === "ArrowRight" || e.code === "KeyD") input.right = true;
+  if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
+    if (gameState.mode === GAME_STATES.TITLE || gameState.mode === GAME_STATES.GAME_OVER) {
+      resetGame();
+    } else {
+      input.jump = true;
+    }
+    e.preventDefault();
+  }
+  if (e.code === "Enter" && (gameState.mode === GAME_STATES.TITLE || gameState.mode === GAME_STATES.GAME_OVER)) {
+    resetGame();
+  }
+  if (e.code === "KeyP" || e.code === "Escape") {
+    togglePause();
+  }
+});
+
+window.addEventListener("keyup", (e) => {
+  if (e.code === "ArrowLeft" || e.code === "KeyA") input.left = false;
+  if (e.code === "ArrowRight" || e.code === "KeyD") input.right = false;
+  if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") input.jump = false;
+});
+
+canvas.addEventListener("click", () => {
+  if (gameState.mode === GAME_STATES.TITLE || gameState.mode === GAME_STATES.GAME_OVER) {
+    resetGame();
+  }
+});
+
+// ---------- Fixed-Timestep Game Loop ----------
+let lastTime = performance.now();
+let accumulator = 0;
+
+function gameLoop(now) {
+  const frameDt = Math.min((now - lastTime) / 1000, 0.1);
   const time = now / 1000;
   lastTime = now;
+
+  accumulator += frameDt;
+  while (accumulator >= PHYSICS.fixedDt) {
+    updatePhysics(PHYSICS.fixedDt);
+    accumulator -= PHYSICS.fixedDt;
+  }
 
   drawCavernBackdrop(time);
   drawVerticalShafts(time);
   drawLavaFlows(time);
   drawBasaltColumns();
   drawCavernCeilingAndWalls();
+  drawPlatforms();
+  drawOrbs(time);
+  if (gameState.mode !== GAME_STATES.TITLE) {
+    drawPlayer();
+  }
   drawGlowingLava(time);
   drawBasaltRocks();
-  drawFallingDust(dt, time);
-  drawEmbers(dt, time);
+  drawFallingDust(frameDt, time);
+  drawEmbers(frameDt, time);
   drawVolcanicLighting(time);
+  drawHUD();
 
-  requestAnimationFrame(render);
+  requestAnimationFrame(gameLoop);
 }
 
 window.addEventListener("resize", resizeCanvas);
 resizeCanvas();
-requestAnimationFrame(render);
+requestAnimationFrame(gameLoop);

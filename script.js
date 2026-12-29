@@ -432,6 +432,115 @@ function drawVolcanicLighting(time) {
   ctx.fillRect(0, 0, width, height);
 }
 
+// ---------- Cycling Basalt Vents (Active in Level 2+) ----------
+const basaltVents = [
+  { x: 0.34, w: 0.048, cycle: 6.0, phase: 0.0, state: "CRUSTED", progress: 0 },
+  { x: 0.56, w: 0.052, cycle: 5.5, phase: 2.4, state: "CRUSTED", progress: 0 },
+  { x: 0.81, w: 0.046, cycle: 6.5, phase: 4.1, state: "CRUSTED", progress: 0 },
+];
+
+function updateBasaltVents(time) {
+  const active = gameState.level >= 2;
+  for (const v of basaltVents) {
+    if (!active) {
+      v.state = "CRUSTED";
+      v.progress = 0;
+      continue;
+    }
+    const t = ((time + v.phase) % v.cycle) / v.cycle;
+    if (t < 0.52) {
+      v.state = "CRUSTED";
+      v.progress = t / 0.52;
+    } else if (t < 0.74) {
+      v.state = "CRACKING";
+      v.progress = (t - 0.52) / 0.22;
+    } else {
+      v.state = "ERUPTING";
+      v.progress = (t - 0.74) / 0.26;
+    }
+  }
+}
+
+function getVentPlumeRect(v) {
+  const vw = Math.max(28, v.w * width);
+  const vx = v.x * width;
+  const baseY = height * 0.87;
+  const plumeH = v.state === "ERUPTING" ? height * 0.54 * Math.min(1, Math.sin(v.progress * Math.PI) * 1.6) : 0;
+  return {
+    x: vx + vw * 0.14,
+    y: baseY - plumeH,
+    w: vw * 0.72,
+    h: plumeH,
+  };
+}
+
+function drawBasaltVents(time) {
+  const baseY = height * 0.87;
+
+  ctx.save();
+  for (const v of basaltVents) {
+    const vw = Math.max(28, v.w * width);
+    const vx = v.x * width;
+    const nozzleH = 18;
+
+    // Basalt vent mound
+    ctx.fillStyle = "#191112";
+    ctx.strokeStyle = "rgba(255, 118, 42, 0.28)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(vx - 8, baseY + 6);
+    ctx.lineTo(vx + 4, baseY - nozzleH);
+    ctx.lineTo(vx + vw - 4, baseY - nozzleH);
+    ctx.lineTo(vx + vw + 8, baseY + 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Crusting / cracking animation on top of the vent
+    if (v.state === "CRUSTED") {
+      ctx.fillStyle = "#261a1b";
+      ctx.fillRect(vx + 5, baseY - nozzleH - 2, vw - 10, 6);
+    } else if (v.state === "CRACKING") {
+      const glow = 0.4 + 0.6 * v.progress;
+      ctx.fillStyle = "#2b1918";
+      ctx.fillRect(vx + 5, baseY - nozzleH - 2, vw - 10, 6);
+
+      // Widening glowing fissure cracks
+      ctx.strokeStyle = `rgba(255, 168, 46, ${glow})`;
+      ctx.lineWidth = 1.5 + v.progress * 2.5;
+      ctx.beginPath();
+      ctx.moveTo(vx + vw * 0.2, baseY - nozzleH);
+      ctx.lineTo(vx + vw * 0.5, baseY - nozzleH - 3 - Math.sin(time * 24) * 1.5);
+      ctx.lineTo(vx + vw * 0.8, baseY - nozzleH);
+      ctx.stroke();
+    } else if (v.state === "ERUPTING") {
+      const plume = getVentPlumeRect(v);
+      if (plume.h > 4) {
+        const grad = ctx.createLinearGradient(0, baseY, 0, plume.y);
+        grad.addColorStop(0, "rgba(255, 232, 130, 0.96)");
+        grad.addColorStop(0.35, "rgba(255, 108, 22, 0.88)");
+        grad.addColorStop(0.8, "rgba(210, 38, 10, 0.65)");
+        grad.addColorStop(1, "rgba(255, 140, 40, 0)");
+
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.roundRect(plume.x, plume.y, plume.w, plume.h, 8);
+        ctx.fill();
+
+        // Hot white-gold core streak
+        ctx.fillStyle = "rgba(255, 248, 205, 0.65)";
+        ctx.fillRect(
+          plume.x + plume.w * 0.34,
+          plume.y + plume.h * 0.25,
+          plume.w * 0.32,
+          plume.h * 0.72
+        );
+      }
+    }
+  }
+  ctx.restore();
+}
+
 // ---------- Game State Management ----------
 const GAME_STATES = {
   TITLE: "TITLE",
@@ -711,6 +820,21 @@ function updatePhysics(dt) {
     gameState.mode = GAME_STATES.GAME_OVER;
     if (gameState.score + gameState.altitude > gameState.bestScore) {
       gameState.bestScore = gameState.score + gameState.altitude;
+    }
+  }
+
+  // Active erupting basalt vent hazard collision (Level 2+)
+  if (gameState.level >= 2) {
+    for (const v of basaltVents) {
+      if (v.state !== "ERUPTING") continue;
+      const plume = getVentPlumeRect(v);
+      if (plume.h > 8 && rectsOverlap(player, plume)) {
+        gameState.mode = GAME_STATES.GAME_OVER;
+        if (gameState.score + gameState.altitude > gameState.bestScore) {
+          gameState.bestScore = gameState.score + gameState.altitude;
+        }
+        break;
+      }
     }
   }
 
@@ -1705,6 +1829,7 @@ function gameLoop(now) {
   }
   updateHypsometer(frameDt, time);
   updatePolarityMatching();
+  updateBasaltVents(time);
 
   drawCavernBackdrop(time);
   drawVerticalShafts(time);
@@ -1721,6 +1846,7 @@ function gameLoop(now) {
     drawPlayer();
   }
   drawGlowingLava(time);
+  drawBasaltVents(time);
   drawBasaltRocks();
   drawFallingDust(frameDt, time);
   drawEmbers(frameDt, time);

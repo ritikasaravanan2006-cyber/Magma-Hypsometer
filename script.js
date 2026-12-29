@@ -731,6 +731,13 @@ function resetGame(levelNum = gameState.level) {
   gameState.level2.targetLeft = false;
   gameState.level2.targetRight = false;
   gameState.level2.completed = false;
+  prevBridgeCount = 0;
+
+  for (const b of polarityBlocks) {
+    b.vy = 0;
+    b.vx = 0;
+    b.grounded = false;
+  }
 
   for (const orb of orbDefs) {
     orb.collected = false;
@@ -849,8 +856,8 @@ function updatePhysics(dt) {
     }
   }
 
-  // Track altitude (higher up = higher altitude)
-  const currentAlt = Math.max(0, Math.round((height * 0.87 - (player.y + player.h)) * 0.5));
+  // Track altitude (consistent with elevation measurement system)
+  const currentAlt = getElevationAtY(player.y + player.h).meters;
   if (currentAlt > gameState.altitude) {
     gameState.altitude = currentAlt;
   }
@@ -881,10 +888,13 @@ function updatePhysics(dt) {
   const lavaSurfaceY = height * 0.875;
   if (player.y + player.h >= lavaSurfaceY) {
     player.y = lavaSurfaceY - player.h;
+    gameState.failReason = "Melted in the Lava!";
     gameState.mode = GAME_STATES.GAME_OVER;
+    soundFX.gameOver();
     if (gameState.score + gameState.altitude > gameState.bestScore) {
       gameState.bestScore = gameState.score + gameState.altitude;
     }
+    return;
   }
 
   // Active erupting basalt vent hazard collision (Level 2+)
@@ -893,11 +903,13 @@ function updatePhysics(dt) {
       if (v.state !== "ERUPTING") continue;
       const plume = getVentPlumeRect(v);
       if (plume.h > 8 && rectsOverlap(player, plume)) {
+        gameState.failReason = "Scorched by Basalt Vent!";
         gameState.mode = GAME_STATES.GAME_OVER;
+        soundFX.gameOver();
         if (gameState.score + gameState.altitude > gameState.bestScore) {
           gameState.bestScore = gameState.score + gameState.altitude;
         }
-        break;
+        return;
       }
     }
   }

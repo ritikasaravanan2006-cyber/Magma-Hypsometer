@@ -953,6 +953,72 @@ function drawHypsometer(time) {
 }
 
 // ---------- Entity & HUD Rendering ----------
+// Polarity blocks (+ positive amber, - negative cyan)
+const polarityBlocks = [
+  { id: "p1", x: 0.14, y: 0.62, w: 0.045, h: 0.06, polarity: "+", matched: false },
+  { id: "n1", x: 0.21, y: 0.62, w: 0.045, h: 0.06, polarity: "-", matched: false },
+  { id: "p2", x: 0.56, y: 0.36, w: 0.045, h: 0.06, polarity: "+", matched: false },
+  { id: "n2", x: 0.63, y: 0.36, w: 0.045, h: 0.06, polarity: "-", matched: false },
+  { id: "p3", x: 0.39, y: 0.21, w: 0.045, h: 0.06, polarity: "+", matched: false },
+  { id: "n3", x: 0.46, y: 0.21, w: 0.045, h: 0.06, polarity: "-", matched: false },
+];
+
+function getPolarityBlockRects() {
+  return polarityBlocks.map((b) => ({
+    ...b,
+    px: b.x * width,
+    py: b.y * height,
+    pw: Math.max(30, b.w * width),
+    ph: Math.max(30, b.h * height),
+  }));
+}
+
+function drawPolarityBlocks(time) {
+  const blocks = getPolarityBlockRects();
+  const pulse = 0.78 + 0.22 * Math.sin(time * 3.2);
+
+  ctx.save();
+  for (const b of blocks) {
+    const isPos = b.polarity === "+";
+    const fill = isPos ? "#3c1f0e" : "#0e2a38";
+    const border = isPos
+      ? `rgba(255, 178, 66, ${0.75 * pulse})`
+      : `rgba(82, 214, 255, ${0.75 * pulse})`;
+    const glow = isPos ? "rgba(255, 145, 36, 0.28)" : "rgba(56, 198, 255, 0.28)";
+    const symbolColor = isPos ? "#ffd685" : "#9beeff";
+
+    // Outer ambient glow
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.roundRect(b.px - 4, b.py - 4, b.pw + 8, b.ph + 8, 8);
+    ctx.fill();
+
+    // Block body
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(b.px, b.py, b.pw, b.ph, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner bevel
+    ctx.strokeStyle = isPos ? "rgba(255, 224, 150, 0.22)" : "rgba(170, 240, 255, 0.22)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(b.px + 3, b.py + 3, b.pw - 6, b.ph - 6, 4);
+    ctx.stroke();
+
+    // Polarity emblem (+ or −)
+    ctx.fillStyle = symbolColor;
+    ctx.font = `700 ${Math.round(Math.min(b.pw, b.ph) * 0.62)}px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(isPos ? "+" : "−", b.px + b.pw * 0.5, b.py + b.ph * 0.52);
+  }
+  ctx.restore();
+}
+
 function drawPlatforms() {
   const platforms = getPlatformRects();
   for (const plat of platforms) {
@@ -1353,6 +1419,7 @@ function gameLoop(now) {
   drawBasaltColumns();
   drawCavernCeilingAndWalls();
   drawPlatforms();
+  drawPolarityBlocks(time);
   drawOrbs(time);
   if (gameState.mode !== GAME_STATES.TITLE) {
     drawPlayer();

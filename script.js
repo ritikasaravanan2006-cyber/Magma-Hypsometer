@@ -16,16 +16,34 @@ function resizeCanvas() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
-// Rising embers and ash particles
-const embers = Array.from({ length: 42 }, (_, i) => ({
+// Rising glowing particles (embers/sparks)
+const embers = Array.from({ length: 48 }, (_, i) => ({
   x: ((i * 73) % 1000) / 1000,
   y: Math.random(),
-  radius: 1 + Math.random() * 2.4,
-  speed: 0.03 + Math.random() * 0.08,
-  drift: (Math.random() - 0.5) * 0.035,
-  alpha: 0.3 + Math.random() * 0.6,
+  radius: 1.2 + Math.random() * 2.4,
+  speed: 0.035 + Math.random() * 0.09,
+  drift: (Math.random() - 0.5) * 0.04,
+  alpha: 0.35 + Math.random() * 0.6,
   phase: Math.random() * Math.PI * 2,
 }));
+
+// Falling volcanic dust and ash
+const ashDust = Array.from({ length: 44 }, (_, i) => ({
+  x: ((i * 131) % 1000) / 1000,
+  y: Math.random(),
+  size: 1 + Math.random() * 2.1,
+  speed: 0.015 + Math.random() * 0.035,
+  sway: 0.006 + Math.random() * 0.012,
+  phase: Math.random() * Math.PI * 2,
+  alpha: 0.14 + Math.random() * 0.24,
+}));
+
+// Animated lava flows cascading from shafts into the main lava pool
+const lavaFlows = [
+  { x: 0.172, w: 0.018, top: 0.14, speed: 0.85, phase: 0.4 },
+  { x: 0.468, w: 0.026, top: 0.1, speed: 1.05, phase: 2.1 },
+  { x: 0.775, w: 0.02, top: 0.12, speed: 0.9, phase: 4.0 },
+];
 
 // Vertical shafts in the basalt cavern (normalized x, width, depth)
 const shafts = [
@@ -273,6 +291,58 @@ function drawGlowingLava(time) {
   }
 }
 
+function drawLavaFlows(time) {
+  const lavaTop = height * 0.87;
+
+  for (const flow of lavaFlows) {
+    const x = flow.x * width;
+    const w = flow.w * width;
+    const yStart = flow.top * height;
+    const flowH = lavaTop - yStart + 6;
+
+    // Outer molten stream
+    const streamGrad = ctx.createLinearGradient(x, yStart, x + w, yStart);
+    streamGrad.addColorStop(0, "rgba(180, 32, 6, 0.25)");
+    streamGrad.addColorStop(0.25, "rgba(255, 92, 16, 0.88)");
+    streamGrad.addColorStop(0.5, "rgba(255, 198, 72, 0.96)");
+    streamGrad.addColorStop(0.75, "rgba(255, 92, 16, 0.88)");
+    streamGrad.addColorStop(1, "rgba(180, 32, 6, 0.25)");
+
+    ctx.fillStyle = streamGrad;
+    ctx.fillRect(x, yStart, w, flowH);
+
+    // Animated falling magma streaks inside the stream
+    const streakCount = 5;
+    for (let i = 0; i < streakCount; i++) {
+      const progress = (time * flow.speed * 0.55 + flow.phase + i / streakCount) % 1;
+      const sy = yStart + progress * (flowH - 26);
+      const sw = Math.max(2, w * 0.28);
+      const sx = x + w * 0.5 - sw / 2 + Math.sin(time * 3 + i * 2) * (w * 0.14);
+
+      ctx.fillStyle = `rgba(255, 240, 175, ${0.4 + Math.sin(progress * Math.PI) * 0.45})`;
+      ctx.fillRect(sx, sy, sw, 18 + (i % 2) * 10);
+    }
+
+    // Splash glow where the lava flow meets the pool
+    const splashPulse = 0.85 + 0.15 * Math.sin(time * 5 + flow.phase);
+    const splash = ctx.createRadialGradient(
+      x + w * 0.5,
+      lavaTop,
+      2,
+      x + w * 0.5,
+      lavaTop,
+      w * 2.6 * splashPulse
+    );
+    splash.addColorStop(0, "rgba(255, 230, 130, 0.7)");
+    splash.addColorStop(0.45, "rgba(255, 102, 24, 0.35)");
+    splash.addColorStop(1, "rgba(255, 60, 0, 0)");
+    ctx.fillStyle = splash;
+    ctx.beginPath();
+    ctx.arc(x + w * 0.5, lavaTop, w * 2.6 * splashPulse, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
 function drawEmbers(dt, time) {
   for (const ember of embers) {
     ember.y -= ember.speed * dt;
@@ -287,12 +357,79 @@ function drawEmbers(dt, time) {
 
     const px = ember.x * width;
     const py = ember.y * height;
+    const flicker = 0.72 + 0.28 * Math.sin(time * 6 + ember.phase);
+    const a = ember.alpha * flicker;
 
+    // Soft glowing halo
+    ctx.beginPath();
+    ctx.arc(px, py, ember.radius * 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255, 118, 32, ${a * 0.28})`;
+    ctx.fill();
+
+    // Hot ember core
     ctx.beginPath();
     ctx.arc(px, py, ember.radius, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255, 178, 72, ${ember.alpha})`;
+    ctx.fillStyle = `rgba(255, 212, 115, ${a})`;
     ctx.fill();
   }
+}
+
+function drawFallingDust(dt, time) {
+  for (const d of ashDust) {
+    d.y += d.speed * dt;
+    d.x += Math.sin(time * 1.1 + d.phase) * d.sway * dt;
+
+    if (d.y > 1.02) {
+      d.y = -0.03;
+      d.x = Math.random();
+    }
+    if (d.x < -0.05) d.x = 1.05;
+    if (d.x > 1.05) d.x = -0.05;
+
+    const px = d.x * width;
+    const py = d.y * height;
+    // Dust catches warmer light closer to the lava pool
+    const warmth = Math.min(1, Math.max(0, d.y));
+    const r = Math.round(130 + warmth * 115);
+    const g = Math.round(108 + warmth * 38);
+    const b = Math.round(104 - warmth * 40);
+
+    ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${d.alpha})`;
+    ctx.fillRect(px, py, d.size, d.size);
+  }
+}
+
+function drawVolcanicLighting(time) {
+  const flicker = 0.9 + 0.1 * Math.sin(time * 3.4) * Math.cos(time * 1.9);
+
+  // Additive-style flickering warm light pools around each lava cascade
+  ctx.save();
+  ctx.globalCompositeOperation = "screen";
+  for (const flow of lavaFlows) {
+    const lx = (flow.x + flow.w * 0.5) * width;
+    const ly = height * 0.58;
+    const light = ctx.createRadialGradient(lx, ly, 10, lx, ly, width * 0.22 * flicker);
+    light.addColorStop(0, "rgba(255, 110, 32, 0.18)");
+    light.addColorStop(0.55, "rgba(180, 46, 12, 0.08)");
+    light.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = light;
+    ctx.fillRect(0, 0, width, height);
+  }
+  ctx.restore();
+
+  // Deep cavern vignette for dramatic contrast
+  const vignette = ctx.createRadialGradient(
+    width * 0.5,
+    height * 0.52,
+    Math.min(width, height) * 0.28,
+    width * 0.5,
+    height * 0.5,
+    Math.max(width, height) * 0.72
+  );
+  vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
+  vignette.addColorStop(1, "rgba(5, 2, 3, 0.55)");
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, width, height);
 }
 
 let lastTime = performance.now();
@@ -304,11 +441,14 @@ function render(now) {
 
   drawCavernBackdrop(time);
   drawVerticalShafts(time);
+  drawLavaFlows(time);
   drawBasaltColumns();
   drawCavernCeilingAndWalls();
   drawGlowingLava(time);
   drawBasaltRocks();
+  drawFallingDust(dt, time);
   drawEmbers(dt, time);
+  drawVolcanicLighting(time);
 
   requestAnimationFrame(render);
 }

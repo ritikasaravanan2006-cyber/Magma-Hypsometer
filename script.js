@@ -16,6 +16,49 @@ function resizeCanvas() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
+// ---------- Procedural Volcanic Sound Effects (Web Audio API) ----------
+let audioCtx = null;
+
+function ensureAudio() {
+  if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new Ctx();
+  }
+  if (audioCtx && audioCtx.state === "suspended") {
+    audioCtx.resume().catch(() => {});
+  }
+  return audioCtx;
+}
+
+function playTone(freq, endFreq, duration, type = "sine", volume = 0.08) {
+  const ctxAudio = ensureAudio();
+  if (!ctxAudio) return;
+  const now = ctxAudio.currentTime;
+  const osc = ctxAudio.createOscillator();
+  const gain = ctxAudio.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, now);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+  gain.gain.setValueAtTime(volume, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+  osc.connect(gain);
+  gain.connect(ctxAudio.destination);
+  osc.start(now);
+  osc.stop(now + duration);
+}
+
+const soundFX = {
+  jump: () => playTone(180, 340, 0.12, "triangle", 0.06),
+  orb: () => playTone(520, 880, 0.18, "sine", 0.08),
+  valve: () => playTone(260, 110, 0.22, "sawtooth", 0.04),
+  bridgeActivate: () => playTone(280, 660, 0.28, "triangle", 0.07),
+  victory: () => {
+    playTone(440, 554, 0.18, "triangle", 0.08);
+    setTimeout(() => playTone(554, 659, 0.24, "triangle", 0.08), 140);
+  },
+  gameOver: () => playTone(160, 55, 0.35, "sawtooth", 0.07),
+};
+
 // Rising glowing particles (embers/sparks)
 const embers = Array.from({ length: 48 }, (_, i) => ({
   x: ((i * 73) % 1000) / 1000,
@@ -417,6 +460,17 @@ function drawVolcanicLighting(time) {
   }
   ctx.restore();
 
+  // Enhanced molten lava glow band rising above the surface
+  ctx.save();
+  ctx.globalCompositeOperation = "screen";
+  const bandGrad = ctx.createLinearGradient(0, height * 0.68, 0, height * 0.92);
+  bandGrad.addColorStop(0, "rgba(255, 95, 20, 0)");
+  bandGrad.addColorStop(0.65, `rgba(255, 110, 28, ${0.14 * flicker})`);
+  bandGrad.addColorStop(1, `rgba(255, 165, 55, ${0.3 * flicker})`);
+  ctx.fillStyle = bandGrad;
+  ctx.fillRect(0, height * 0.68, width, height * 0.26);
+  ctx.restore();
+
   // Deep cavern vignette for dramatic contrast
   const vignette = ctx.createRadialGradient(
     width * 0.5,
@@ -752,6 +806,7 @@ function updatePhysics(dt) {
   if (input.jump && player.onGround) {
     player.vy = PHYSICS.jumpVelocity;
     player.onGround = false;
+    soundFX.jump();
   }
 
   // Gravity
@@ -813,6 +868,7 @@ function updatePhysics(dt) {
       orb.collected = true;
       collectedCount++;
       gameState.score += 100;
+      soundFX.orb();
     }
   }
 
@@ -983,6 +1039,7 @@ function updateHypsometer(dt, time) {
 function triggerHypsometerValve() {
   hypsometer.valveOpen = !hypsometer.valveOpen;
   hypsometer.ventTimer = 0.7;
+  soundFX.valve();
   setHypsometerFeedback(hypsometer.valveOpen ? "Valve Opened" : "Valve Sealed", true);
   const b = getHypsometerBounds();
   for (let i = 0; i < 8; i++) {
@@ -1335,6 +1392,8 @@ function updateBlockPhysics(dt) {
   }
 }
 
+let prevBridgeCount = 0;
+
 function updatePolarityMatching() {
   const blocks = getPolarityBlockRects();
   matchedPolarityPairs = [];
@@ -1363,6 +1422,19 @@ function updatePolarityMatching() {
       }
     }
   }
+
+  // Trigger bridge activation audio & spark burst when a new bridge forms
+  if (matchedPolarityPairs.length > prevBridgeCount) {
+    const newest = matchedPolarityPairs[matchedPolarityPairs.length - 1];
+    spawnCollisionBurst(
+      (newest.ax + newest.bx) * 0.5,
+      (newest.ay + newest.by) * 0.5,
+      "#9beeff",
+      10
+    );
+    soundFX.bridgeActivate();
+  }
+  prevBridgeCount = matchedPolarityPairs.length;
 }
 
 function getActiveBridges() {

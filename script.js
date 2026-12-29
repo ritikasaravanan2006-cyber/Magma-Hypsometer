@@ -1015,18 +1015,158 @@ function drawPlayer() {
   ctx.fillRect(visorX, player.y + 5, 8, 5);
 }
 
+// ---------- Elevation Step Measurement System ----------
+const ELEVATION = {
+  maxMeters: 300,
+  stepMeters: 10,
+  datumRatio: 0.87, // lava surface baseline
+  topRatio: 0.08,   // upper cavern ceiling
+};
+
+function getElevationAtY(yPx) {
+  const datumY = height * ELEVATION.datumRatio;
+  const topY = height * ELEVATION.topRatio;
+  const span = Math.max(1, datumY - topY);
+  const norm = Math.min(1, Math.max(0, (datumY - yPx) / span));
+  const meters = norm * ELEVATION.maxMeters;
+  const step = Math.round(meters / ELEVATION.stepMeters);
+  return {
+    norm,
+    meters: Math.round(meters),
+    step,
+    totalSteps: ELEVATION.maxMeters / ELEVATION.stepMeters,
+    stepMeters: step * ELEVATION.stepMeters,
+    pressureHpa: Math.round(1013.25 * Math.pow(1 - (2.25577e-5 * meters), 5.25588)),
+    boilingC: (100 - meters * 0.00334).toFixed(1),
+  };
+}
+
+function getActiveShaftIndex(centerX) {
+  for (let i = 0; i < shafts.length; i++) {
+    const sx = shafts[i].x * width;
+    const sw = shafts[i].w * width;
+    if (centerX >= sx && centerX <= sx + sw) return i;
+  }
+  return -1;
+}
+
+function drawShaftElevationTicks(time) {
+  const datumY = height * ELEVATION.datumRatio;
+  const topY = height * ELEVATION.topRatio;
+  const span = datumY - topY;
+  const hypBounds = getHypsometerBounds();
+  const refX =
+    gameState.mode === GAME_STATES.PLAYING
+      ? player.x + player.w * 0.5
+      : hypBounds.x + hypBounds.w * 0.5;
+  const activeIdx = getActiveShaftIndex(refX);
+  const totalSteps = ELEVATION.maxMeters / ELEVATION.stepMeters;
+
+  ctx.save();
+  ctx.font = "600 9px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.textBaseline = "middle";
+
+  for (let i = 0; i < shafts.length; i++) {
+    const s = shafts[i];
+    const x = s.x * width;
+    const w = s.w * width;
+    const isActive = i === activeIdx;
+
+    for (let step = 0; step <= totalSteps; step += 2) {
+      const y = datumY - (step / totalSteps) * span;
+      if (y < topY + 6 || y > datumY - 4) continue;
+      const isMajor = step % 5 === 0 || step % 10 === 0;
+      const tickW = isMajor ? w * 0.32 : w * 0.16;
+
+      ctx.strokeStyle = isActive
+        ? isMajor
+          ? "rgba(255, 224, 130, 0.72)"
+          : "rgba(255, 185, 100, 0.35)"
+        : isMajor
+          ? "rgba(255, 185, 120, 0.25)"
+          : "rgba(255, 165, 110, 0.12)";
+      ctx.lineWidth = isMajor ? 1.5 : 1;
+
+      ctx.beginPath();
+      ctx.moveTo(x + 2, y);
+      ctx.lineTo(x + 2 + tickW, y);
+      ctx.stroke();
+
+      if (isMajor && (isActive || step % 10 === 0)) {
+        ctx.fillStyle = isActive
+          ? "rgba(255, 236, 175, 0.9)"
+          : "rgba(255, 200, 150, 0.42)";
+        ctx.textAlign = "left";
+        ctx.fillText(`${step * ELEVATION.stepMeters}m`, x + tickW + 5, y);
+      }
+    }
+
+    // Highlight active shaft outline softly
+    if (isActive) {
+      const pulse = 0.25 + 0.1 * Math.sin(time * 3);
+      ctx.strokeStyle = `rgba(255, 204, 102, ${pulse})`;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x + 1, topY, w - 2, span);
+    }
+  }
+  ctx.restore();
+}
+
 function drawHUD() {
   ctx.save();
+  const hypBounds = getHypsometerBounds();
+  const refX =
+    gameState.mode === GAME_STATES.PLAYING
+      ? player.x + player.w * 0.5
+      : hypBounds.x + hypBounds.w * 0.5;
+  const refY =
+    gameState.mode === GAME_STATES.PLAYING
+      ? player.y + player.h
+      : hypBounds.y + hypBounds.h * 0.5;
+  const elev = getElevationAtY(refY);
+  const shaftIdx = getActiveShaftIndex(refX);
+  const shaftLabel = shaftIdx >= 0 ? `Shaft ${shaftIdx + 1}` : "Open Cavern";
+
+  // Live Elevation Measurement HUD pill (visible in all modes)
+  const panelX = 16;
+  const panelY = 14;
+  const panelW = 248;
+  const panelH = 44;
+  ctx.fillStyle = "rgba(18, 11, 12, 0.78)";
+  ctx.strokeStyle = "rgba(255, 148, 66, 0.38)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(panelX, panelY, panelW, panelH, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillStyle = "#ffe6bd";
+  ctx.font = "700 12px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.fillText(
+    `ELEV: ${elev.meters}m  (Step ${elev.step}/${elev.totalSteps})`,
+    panelX + 10,
+    panelY + 8
+  );
+  ctx.fillStyle = "rgba(255, 204, 155, 0.8)";
+  ctx.font = "500 10px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.fillText(
+    `${shaftLabel}  •  ${elev.pressureHpa} hPa  •  ${elev.boilingC}°C`,
+    panelX + 10,
+    panelY + 25
+  );
+
   ctx.font = "600 14px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
   ctx.textBaseline = "top";
 
   if (gameState.mode === GAME_STATES.PLAYING || gameState.mode === GAME_STATES.PAUSED) {
-    ctx.textAlign = "left";
-    ctx.fillStyle = "rgba(255, 230, 205, 0.92)";
-    ctx.fillText(`Score: ${gameState.score}   Altitude: ${gameState.altitude}m`, 18, 14);
     ctx.textAlign = "right";
-    ctx.fillStyle = "rgba(255, 200, 155, 0.72)";
-    ctx.fillText("A/D or Arrows: Move  •  Space: Jump  •  P: Pause", width - 18, 14);
+    ctx.fillStyle = "rgba(255, 230, 205, 0.92)";
+    ctx.fillText(`Score: ${gameState.score}   Max: ${gameState.altitude}m`, width - 18, 14);
+    ctx.font = "500 11px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillStyle = "rgba(255, 200, 155, 0.7)";
+    ctx.fillText("A/D: Move • Space: Jump • P: Pause • I/J/K/L: Hypsometer", width - 18, 34);
   }
 
   if (gameState.mode === GAME_STATES.TITLE) {
@@ -1208,6 +1348,7 @@ function gameLoop(now) {
 
   drawCavernBackdrop(time);
   drawVerticalShafts(time);
+  drawShaftElevationTicks(time);
   drawLavaFlows(time);
   drawBasaltColumns();
   drawCavernCeilingAndWalls();

@@ -442,10 +442,17 @@ const GAME_STATES = {
 
 const gameState = {
   mode: GAME_STATES.TITLE,
+  level: 1,
   score: 0,
   bestScore: 0,
   altitude: 0,
   elapsed: 0,
+  tutorial: {
+    hypsometerAligned: false,
+    elevationMeasured: false,
+    polarityMatched: false,
+    completed: false,
+  },
 };
 
 const input = {
@@ -516,6 +523,10 @@ function resetGame() {
   gameState.altitude = 0;
   gameState.elapsed = 0;
   gameState.mode = GAME_STATES.PLAYING;
+  gameState.tutorial.hypsometerAligned = false;
+  gameState.tutorial.elevationMeasured = false;
+  gameState.tutorial.polarityMatched = false;
+  gameState.tutorial.completed = false;
 
   for (const orb of orbDefs) {
     orb.collected = false;
@@ -654,6 +665,31 @@ function updatePhysics(dt) {
     gameState.mode = GAME_STATES.GAME_OVER;
     if (gameState.score + gameState.altitude > gameState.bestScore) {
       gameState.bestScore = gameState.score + gameState.altitude;
+    }
+  }
+
+  // Update Level 1 Tutorial progress (no active vents in Level 1)
+  if (gameState.level === 1 && !gameState.tutorial.completed) {
+    if (Math.abs(hypsometer.offsetX) > 10 || Math.abs(hypsometer.offsetY) > 10 || hypsometer.valveOpen) {
+      gameState.tutorial.hypsometerAligned = true;
+    }
+    const elev = getElevationAtY(player.y + player.h);
+    if (elev.meters >= 100) {
+      gameState.tutorial.elevationMeasured = true;
+    }
+    if (matchedPolarityPairs.length > 0 && gameState.score >= 100) {
+      gameState.tutorial.polarityMatched = true;
+    }
+    if (
+      gameState.tutorial.hypsometerAligned &&
+      gameState.tutorial.elevationMeasured &&
+      gameState.tutorial.polarityMatched
+    ) {
+      gameState.tutorial.completed = true;
+      gameState.score += 250;
+      if (gameState.score + gameState.altitude > gameState.bestScore) {
+        gameState.bestScore = gameState.score + gameState.altitude;
+      }
     }
   }
 }
@@ -1344,10 +1380,47 @@ function drawHUD() {
   if (gameState.mode === GAME_STATES.PLAYING || gameState.mode === GAME_STATES.PAUSED) {
     ctx.textAlign = "right";
     ctx.fillStyle = "rgba(255, 230, 205, 0.92)";
-    ctx.fillText(`Score: ${gameState.score}   Max: ${gameState.altitude}m`, width - 18, 14);
+    ctx.fillText(`LVL 1  •  Score: ${gameState.score}   Max: ${gameState.altitude}m`, width - 18, 14);
     ctx.font = "500 11px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
     ctx.fillStyle = "rgba(255, 200, 155, 0.7)";
     ctx.fillText("A/D: Move • Space: Jump • P: Pause • I/J/K/L: Hypsometer", width - 18, 34);
+
+    // Compact Level 1 Tutorial checklist below elevation readout
+    const tx = 16;
+    const ty = 66;
+    const tw = 248;
+    const th = 72;
+    ctx.fillStyle = "rgba(18, 11, 12, 0.72)";
+    ctx.strokeStyle = gameState.tutorial.completed
+      ? "rgba(120, 240, 170, 0.65)"
+      : "rgba(255, 148, 66, 0.28)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(tx, ty, tw, th, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    const items = [
+      { done: gameState.tutorial.hypsometerAligned, label: "Align hypsometer (drag / I,J,K,L / H)" },
+      { done: gameState.tutorial.elevationMeasured, label: "Reach 100m elevation in a shaft" },
+      { done: gameState.tutorial.polarityMatched, label: "Use polarity bridge & collect an orb" },
+    ];
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.font = "600 10px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      ctx.fillStyle = it.done ? "#8cf0b2" : "rgba(255, 220, 185, 0.8)";
+      ctx.fillText(`${it.done ? "✓" : "○"} ${it.label}`, tx + 10, ty + 10 + i * 20);
+    }
+
+    if (gameState.tutorial.completed) {
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#a8f5c4";
+      ctx.font = "700 24px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+      ctx.fillText("Level 1 Complete! (+250)", width * 0.5, height * 0.2);
+    }
   }
 
   if (gameState.mode === GAME_STATES.TITLE) {

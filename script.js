@@ -558,6 +558,8 @@ const gameState = {
   elapsed: 0,
   timeLimit: 0, // 0 = no timer (Level 1)
   timeLeft: 0,
+  timeBonus: 0,
+  failReason: "",
   tutorial: {
     hypsometerAligned: false,
     elevationMeasured: false,
@@ -662,6 +664,8 @@ function resetGame(levelNum = gameState.level) {
   gameState.elapsed = 0;
   gameState.timeLimit = levelNum === 2 ? 60 : 0;
   gameState.timeLeft = gameState.timeLimit;
+  gameState.timeBonus = 0;
+  gameState.failReason = "";
   gameState.mode = GAME_STATES.PLAYING;
   gameState.tutorial.hypsometerAligned = false;
   gameState.tutorial.elevationMeasured = false;
@@ -713,6 +717,7 @@ function updatePhysics(dt) {
     gameState.timeLeft = Math.max(0, gameState.timeLeft - dt);
     if (gameState.timeLeft <= 0) {
       gameState.mode = GAME_STATES.GAME_OVER;
+      gameState.failReason = "Time Expired!";
       if (gameState.score + gameState.altitude > gameState.bestScore) {
         gameState.bestScore = gameState.score + gameState.altitude;
       }
@@ -875,7 +880,8 @@ function updatePhysics(dt) {
     }
     if (gameState.level2.targetLeft && gameState.level2.targetRight) {
       gameState.level2.completed = true;
-      gameState.score += 400;
+      gameState.timeBonus = Math.ceil(gameState.timeLeft) * 10;
+      gameState.score += 400 + gameState.timeBonus;
       if (gameState.score + gameState.altitude > gameState.bestScore) {
         gameState.bestScore = gameState.score + gameState.altitude;
       }
@@ -1706,6 +1712,26 @@ function drawHUD() {
     ctx.fillStyle = "rgba(255, 200, 155, 0.7)";
     ctx.fillText("A/D: Move • Space: Jump • 1/2: Level • P: Pause", width - 18, 34);
 
+    // Level 2 visual countdown bar
+    if (gameState.timeLimit > 0) {
+      const barW = 180;
+      const barH = 6;
+      const barX = width - 18 - barW;
+      const barY = 52;
+      const ratio = Math.max(0, Math.min(1, gameState.timeLeft / gameState.timeLimit));
+      const urgent = gameState.timeLeft <= 15;
+
+      ctx.fillStyle = "rgba(20, 12, 12, 0.75)";
+      ctx.beginPath();
+      ctx.roundRect(barX, barY, barW, barH, 3);
+      ctx.fill();
+
+      ctx.fillStyle = urgent ? "#ff6b4a" : ratio < 0.5 ? "#ffb84d" : "#ffd966";
+      ctx.beginPath();
+      ctx.roundRect(barX, barY, barW * ratio, barH, 3);
+      ctx.fill();
+    }
+
     // Compact objective checklist below elevation readout
     const tx = 16;
     const ty = 66;
@@ -1747,11 +1773,11 @@ function drawHUD() {
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#a8f5c4";
       ctx.font = "700 24px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-      ctx.fillText(
-        gameState.level === 2 ? "Level 2 Complete! (+400)" : "Level 1 Complete! (+250) — Press 2",
-        width * 0.5,
-        height * 0.2
-      );
+      const doneText =
+        gameState.level === 2
+          ? `Level 2 Complete! (+400, Time Bonus +${gameState.timeBonus})`
+          : "Level 1 Complete! (+250) — Press 2";
+      ctx.fillText(doneText, width * 0.5, height * 0.2);
     }
   }
 
@@ -1782,7 +1808,7 @@ function drawHUD() {
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#ffb380";
     ctx.font = "700 36px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-    ctx.fillText("Melted in the Lava!", width / 2, height * 0.4);
+    ctx.fillText(gameState.failReason || "Melted in the Lava!", width / 2, height * 0.4);
 
     ctx.fillStyle = "#ffe6cc";
     ctx.font = "500 18px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";

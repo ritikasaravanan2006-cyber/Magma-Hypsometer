@@ -658,6 +658,222 @@ function updatePhysics(dt) {
   }
 }
 
+// ---------- Basalt-Crust Hypsometer State ----------
+const hypsometer = {
+  level: 0.25, // smoothed 0..1 reading
+  targetLevel: 0.25,
+  valveOpen: false,
+  ventTimer: 0,
+  hoverY: null,
+  isHovering: false,
+  steam: [],
+};
+
+function getHypsometerBounds() {
+  const w = Math.min(118, Math.max(92, width * 0.13));
+  const h = Math.min(290, Math.max(200, height * 0.48));
+  return {
+    x: width - w - 22,
+    y: height * 0.22,
+    w,
+    h,
+  };
+}
+
+function updateHypsometer(dt, time) {
+  // Tie reading to player altitude (0..220m mapped to 0.08..0.95) + ambient tremor
+  const altNorm = Math.min(0.95, Math.max(0.08, gameState.altitude / 220));
+  const tremor = Math.sin(time * 2.7) * 0.015;
+  hypsometer.targetLevel = hypsometer.valveOpen
+    ? Math.max(0.06, altNorm * 0.65 + tremor)
+    : altNorm + tremor;
+
+  hypsometer.level += (hypsometer.targetLevel - hypsometer.level) * Math.min(1, dt * 4.5);
+
+  if (hypsometer.ventTimer > 0) {
+    hypsometer.ventTimer = Math.max(0, hypsometer.ventTimer - dt);
+  }
+
+  // Update steam puffs released from the pressure valve
+  for (let i = hypsometer.steam.length - 1; i >= 0; i--) {
+    const p = hypsometer.steam[i];
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.r += 14 * dt;
+    p.life -= dt;
+    if (p.life <= 0) hypsometer.steam.splice(i, 1);
+  }
+}
+
+function triggerHypsometerValve() {
+  hypsometer.valveOpen = !hypsometer.valveOpen;
+  hypsometer.ventTimer = 0.7;
+  const b = getHypsometerBounds();
+  for (let i = 0; i < 8; i++) {
+    hypsometer.steam.push({
+      x: b.x + b.w * 0.5 + (Math.random() - 0.5) * 14,
+      y: b.y + 4,
+      vx: (Math.random() - 0.5) * 28,
+      vy: -35 - Math.random() * 45,
+      r: 4 + Math.random() * 4,
+      life: 0.6 + Math.random() * 0.45,
+      maxLife: 1.0,
+    });
+  }
+}
+
+function drawHypsometer(time) {
+  const b = getHypsometerBounds();
+  const level = Math.min(1, Math.max(0, hypsometer.level));
+
+  ctx.save();
+
+  // Basalt-crust outer housing
+  ctx.fillStyle = "#1a1314";
+  ctx.strokeStyle = hypsometer.isHovering ? "rgba(255, 168, 80, 0.8)" : "rgba(255, 118, 42, 0.35)";
+  ctx.lineWidth = hypsometer.isHovering ? 2.5 : 1.5;
+  ctx.beginPath();
+  ctx.roundRect(b.x, b.y, b.w, b.h, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  // Subtle basalt bevel highlight
+  ctx.strokeStyle = "rgba(255, 190, 120, 0.14)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(b.x + 3, b.y + 3, b.w - 6, b.h - 6, 8);
+  ctx.stroke();
+
+  // Corner magma rivets
+  const rivets = [
+    [b.x + 10, b.y + 10],
+    [b.x + b.w - 10, b.y + 10],
+    [b.x + 10, b.y + b.h - 10],
+    [b.x + b.w - 10, b.y + b.h - 10],
+  ];
+  for (const [rx, ry] of rivets) {
+    ctx.fillStyle = hypsometer.valveOpen ? "#ffbe55" : "#8c4a26";
+    ctx.beginPath();
+    ctx.arc(rx, ry, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Title label
+  ctx.fillStyle = "#ffd9b3";
+  ctx.font = "700 9px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("HYPSOMETER", b.x + b.w * 0.5, b.y + 18);
+
+  // Dual barometric tubes layout
+  const tubeTop = b.y + 34;
+  const tubeBottom = b.y + b.h - 52;
+  const tubeH = tubeBottom - tubeTop;
+  const tubeW = 14;
+  const tube1X = b.x + b.w * 0.28 - tubeW * 0.5;
+  const tube2X = b.x + b.w * 0.72 - tubeW * 0.5;
+
+  // Draw tube backgrounds
+  for (const tx of [tube1X, tube2X]) {
+    ctx.fillStyle = "#0e0a0b";
+    ctx.strokeStyle = "rgba(255, 195, 145, 0.28)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(tx, tubeTop, tubeW, tubeH, 6);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Tube 1: Thermal magma fluid (rises with altitude)
+  const fill1H = Math.max(8, tubeH * level);
+  const grad1 = ctx.createLinearGradient(0, tubeBottom - fill1H, 0, tubeBottom);
+  grad1.addColorStop(0, "#ffe066");
+  grad1.addColorStop(0.5, "#ff7b1a");
+  grad1.addColorStop(1, "#c42406");
+  ctx.fillStyle = grad1;
+  ctx.beginPath();
+  ctx.roundRect(tube1X + 2, tubeBottom - fill1H + 2, tubeW - 4, fill1H - 4, 4);
+  ctx.fill();
+
+  // Tube 2: Barometric pressure fluid (drops slightly with altitude)
+  const pressureNorm = Math.min(0.95, Math.max(0.12, 1 - level * 0.72));
+  const fill2H = Math.max(8, tubeH * pressureNorm);
+  const grad2 = ctx.createLinearGradient(0, tubeBottom - fill2H, 0, tubeBottom);
+  grad2.addColorStop(0, "#9be7ff");
+  grad2.addColorStop(0.6, "#3ba7d9");
+  grad2.addColorStop(1, "#1e4e73");
+  ctx.fillStyle = grad2;
+  ctx.beginPath();
+  ctx.roundRect(tube2X + 2, tubeBottom - fill2H + 2, tubeW - 4, fill2H - 4, 4);
+  ctx.fill();
+
+  // Measurement tick marks between the tubes
+  const midX = b.x + b.w * 0.5;
+  ctx.strokeStyle = "rgba(255, 220, 180, 0.45)";
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 8; i++) {
+    const ty = tubeBottom - (i / 8) * tubeH;
+    const len = i % 2 === 0 ? 7 : 4;
+    ctx.beginPath();
+    ctx.moveTo(midX - len, ty);
+    ctx.lineTo(midX + len, ty);
+    ctx.stroke();
+  }
+
+  // Live indicator needle on Tube 1
+  const pointerY = tubeBottom - fill1H;
+  ctx.fillStyle = "#ffe6b3";
+  ctx.beginPath();
+  ctx.moveTo(tube1X + tubeW + 2, pointerY);
+  ctx.lineTo(tube1X + tubeW + 8, pointerY - 4);
+  ctx.lineTo(tube1X + tubeW + 8, pointerY + 4);
+  ctx.closePath();
+  ctx.fill();
+
+  // Interactive hover crosshair line
+  if (hypsometer.isHovering && hypsometer.hoverY !== null) {
+    const cy = Math.max(tubeTop, Math.min(tubeBottom, hypsometer.hoverY));
+    ctx.strokeStyle = "rgba(255, 238, 170, 0.55)";
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(b.x + 10, cy);
+    ctx.lineTo(b.x + b.w - 10, cy);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Numeric readouts (derived from hypsometer level)
+  const hPa = Math.round(1013 - level * 52);
+  const boilingC = (100 - level * 1.6).toFixed(1);
+  ctx.font = "600 9px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.fillStyle = "#ffcb8c";
+  ctx.fillText(`${boilingC}°C`, b.x + b.w * 0.28, tubeBottom + 13);
+  ctx.fillStyle = "#9bd8f5";
+  ctx.fillText(`${hPa} hPa`, b.x + b.w * 0.72, tubeBottom + 13);
+
+  // Interactive valve hint
+  ctx.font = "500 8px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.fillStyle = hypsometer.valveOpen
+    ? "rgba(255, 210, 110, 0.92)"
+    : "rgba(255, 200, 160, 0.62)";
+  ctx.fillText(
+    hypsometer.valveOpen ? "VALVE: OPEN [H]" : "VALVE: SEALED [H]",
+    b.x + b.w * 0.5,
+    b.y + b.h - 16
+  );
+
+  // Steam puffs from valve
+  for (const p of hypsometer.steam) {
+    const a = Math.max(0, (p.life / p.maxLife) * 0.5);
+    ctx.fillStyle = `rgba(235, 225, 215, ${a})`;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
 // ---------- Entity & HUD Rendering ----------
 function drawPlatforms() {
   const platforms = getPlatformRects();
@@ -796,6 +1012,9 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "KeyP" || e.code === "Escape") {
     togglePause();
   }
+  if (e.code === "KeyH") {
+    triggerHypsometerValve();
+  }
 });
 
 window.addEventListener("keyup", (e) => {
@@ -804,7 +1023,40 @@ window.addEventListener("keyup", (e) => {
   if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") input.jump = false;
 });
 
-canvas.addEventListener("click", () => {
+function getCanvasPointer(e) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: e.clientX - rect.left,
+    y: e.clientY - rect.top,
+  };
+}
+
+canvas.addEventListener("mousemove", (e) => {
+  const p = getCanvasPointer(e);
+  const b = getHypsometerBounds();
+  hypsometer.isHovering =
+    p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+  hypsometer.hoverY = hypsometer.isHovering ? p.y : null;
+  canvas.style.cursor = hypsometer.isHovering ? "pointer" : "default";
+});
+
+canvas.addEventListener("mouseleave", () => {
+  hypsometer.isHovering = false;
+  hypsometer.hoverY = null;
+  canvas.style.cursor = "default";
+});
+
+canvas.addEventListener("click", (e) => {
+  const p = getCanvasPointer(e);
+  const b = getHypsometerBounds();
+  const hitHypsometer =
+    p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+
+  if (hitHypsometer) {
+    triggerHypsometerValve();
+    return;
+  }
+
   if (gameState.mode === GAME_STATES.TITLE || gameState.mode === GAME_STATES.GAME_OVER) {
     resetGame();
   }
@@ -824,6 +1076,7 @@ function gameLoop(now) {
     updatePhysics(PHYSICS.fixedDt);
     accumulator -= PHYSICS.fixedDt;
   }
+  updateHypsometer(frameDt, time);
 
   drawCavernBackdrop(time);
   drawVerticalShafts(time);
@@ -840,6 +1093,7 @@ function gameLoop(now) {
   drawFallingDust(frameDt, time);
   drawEmbers(frameDt, time);
   drawVolcanicLighting(time);
+  drawHypsometer(time);
   drawHUD();
 
   requestAnimationFrame(gameLoop);

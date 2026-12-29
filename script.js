@@ -1696,39 +1696,99 @@ function drawHUD() {
   ctx.textBaseline = "top";
 
   if (gameState.mode === GAME_STATES.PLAYING || gameState.mode === GAME_STATES.PAUSED) {
-    ctx.textAlign = "right";
+    // Top-right HUD panel: Level, Score, Timer, and Player Progress
+    const totalObjectives = gameState.level === 2 ? 2 : 3;
+    const doneObjectives =
+      gameState.level === 2
+        ? (gameState.level2.targetLeft ? 1 : 0) + (gameState.level2.targetRight ? 1 : 0)
+        : (gameState.tutorial.hypsometerAligned ? 1 : 0) +
+          (gameState.tutorial.elevationMeasured ? 1 : 0) +
+          (gameState.tutorial.polarityMatched ? 1 : 0);
+    const progressPct = Math.round((doneObjectives / totalObjectives) * 100);
+
+    const activeBridgeCount = getActiveBridges().length;
+    const totalPairsPossible = Math.floor(polarityBlocks.length / 2);
+
+    const rPanelW = 246;
+    const rPanelH = 66;
+    const rPanelX = width - 16 - rPanelW;
+    const rPanelY = 14;
+    ctx.fillStyle = "rgba(18, 11, 12, 0.78)";
+    ctx.strokeStyle = "rgba(255, 148, 66, 0.38)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(rPanelX, rPanelY, rPanelW, rPanelH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
     const timerText =
-      gameState.timeLimit > 0 ? `  •  Time: ${Math.ceil(gameState.timeLeft)}s` : "";
+      gameState.timeLimit > 0
+        ? `Time: ${Math.ceil(gameState.timeLeft)}s`
+        : `Time: ${Math.floor(gameState.elapsed)}s`;
     ctx.fillStyle =
       gameState.timeLimit > 0 && gameState.timeLeft <= 15
         ? "#ff8f70"
-        : "rgba(255, 230, 205, 0.92)";
-    ctx.fillText(
-      `LVL ${gameState.level}  •  Score: ${gameState.score}   Max: ${gameState.altitude}m${timerText}`,
-      width - 18,
-      14
-    );
-    ctx.font = "500 11px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-    ctx.fillStyle = "rgba(255, 200, 155, 0.7)";
-    ctx.fillText("A/D: Move • Space: Jump • 1/2: Level • P: Pause", width - 18, 34);
+        : "#ffe6bd";
+    ctx.font = "700 12px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText(`LVL ${gameState.level}  •  Score: ${gameState.score}`, rPanelX + 10, rPanelY + 8);
+    ctx.textAlign = "right";
+    ctx.fillText(timerText, rPanelX + rPanelW - 10, rPanelY + 8);
 
-    // Level 2 visual countdown bar
+    // Polarity status & Bridge progress row
+    ctx.textAlign = "left";
+    ctx.font = "500 10px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillStyle = activeBridgeCount > 0 ? "#9beeff" : "rgba(255, 204, 155, 0.78)";
+    ctx.fillText(
+      `Polarity: +/− (${matchedPolarityPairs.length}/${totalPairsPossible})`,
+      rPanelX + 10,
+      rPanelY + 26
+    );
+    ctx.textAlign = "right";
+    ctx.fillStyle = activeBridgeCount > 0 ? "#ffd980" : "rgba(255, 204, 155, 0.78)";
+    ctx.fillText(
+      `Bridges: ${activeBridgeCount}/${totalPairsPossible}`,
+      rPanelX + rPanelW - 10,
+      rPanelY + 26
+    );
+
+    // Player progress bar (+ Level 2 countdown bar overlay)
+    const barW = rPanelW - 20;
+    const barH = 6;
+    const barX = rPanelX + 10;
+    const barY = rPanelY + 43;
+    ctx.fillStyle = "rgba(40, 26, 26, 0.9)";
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW, barH, 3);
+    ctx.fill();
+
+    ctx.fillStyle = progressPct === 100 ? "#7bf0a8" : "#ffb84d";
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW * (progressPct / 100), barH, 3);
+    ctx.fill();
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "rgba(255, 220, 185, 0.78)";
+    ctx.font = "500 9px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText(`Progress: ${progressPct}%`, barX, rPanelY + 52);
+    ctx.textAlign = "right";
+    ctx.fillText("A/D • Space • 1/2 • P", barX + barW, rPanelY + 52);
+
+    // Level 2 visual countdown bar directly beneath the right panel
     if (gameState.timeLimit > 0) {
-      const barW = 180;
-      const barH = 6;
-      const barX = width - 18 - barW;
-      const barY = 52;
+      const tBarY = rPanelY + rPanelH + 5;
       const ratio = Math.max(0, Math.min(1, gameState.timeLeft / gameState.timeLimit));
       const urgent = gameState.timeLeft <= 15;
 
       ctx.fillStyle = "rgba(20, 12, 12, 0.75)";
       ctx.beginPath();
-      ctx.roundRect(barX, barY, barW, barH, 3);
+      ctx.roundRect(rPanelX, tBarY, rPanelW, 5, 3);
       ctx.fill();
 
       ctx.fillStyle = urgent ? "#ff6b4a" : ratio < 0.5 ? "#ffb84d" : "#ffd966";
       ctx.beginPath();
-      ctx.roundRect(barX, barY, barW * ratio, barH, 3);
+      ctx.roundRect(rPanelX, tBarY, rPanelW * ratio, 5, 3);
       ctx.fill();
     }
 

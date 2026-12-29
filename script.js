@@ -447,10 +447,17 @@ const gameState = {
   bestScore: 0,
   altitude: 0,
   elapsed: 0,
+  timeLimit: 0, // 0 = no timer (Level 1)
+  timeLeft: 0,
   tutorial: {
     hypsometerAligned: false,
     elevationMeasured: false,
     polarityMatched: false,
+    completed: false,
+  },
+  level2: {
+    targetLeft: false,  // 120m on left lane (x < 0.5)
+    targetRight: false, // 180m on right lane (x >= 0.5)
     completed: false,
   },
 };
@@ -482,8 +489,8 @@ const player = {
   facing: 1,
 };
 
-// Basalt ledges (normalized coordinates for responsive scaling)
-const platformDefs = [
+// Level 1 & Level 2 platform layouts
+const level1Platforms = [
   { x: 0.08, y: 0.72, w: 0.18, h: 0.032 },
   { x: 0.38, y: 0.68, w: 0.24, h: 0.032 },
   { x: 0.72, y: 0.64, w: 0.2, h: 0.032 },
@@ -491,6 +498,24 @@ const platformDefs = [
   { x: 0.54, y: 0.46, w: 0.2, h: 0.032 },
   { x: 0.34, y: 0.31, w: 0.22, h: 0.032 },
 ];
+
+// Level 2: split left/right lanes across multiple shafts
+const level2Platforms = [
+  // Center spawn bridge
+  { x: 0.42, y: 0.75, w: 0.16, h: 0.03 },
+  // Left lane
+  { x: 0.11, y: 0.67, w: 0.16, h: 0.03 },
+  { x: 0.19, y: 0.53, w: 0.14, h: 0.03 },
+  { x: 0.09, y: 0.39, w: 0.15, h: 0.03 },
+  // Right lane
+  { x: 0.72, y: 0.66, w: 0.16, h: 0.03 },
+  { x: 0.64, y: 0.5, w: 0.14, h: 0.03 },
+  { x: 0.76, y: 0.35, w: 0.15, h: 0.03 },
+  { x: 0.56, y: 0.24, w: 0.15, h: 0.03 },
+];
+
+// Active basalt ledges (normalized coordinates for responsive scaling)
+let platformDefs = level1Platforms;
 
 // Thermal pressure orbs (hypsometer readings)
 const orbDefs = [
@@ -510,8 +535,11 @@ function getPlatformRects() {
   }));
 }
 
-function resetGame() {
-  const startPlatform = platformDefs[1];
+function resetGame(levelNum = gameState.level) {
+  gameState.level = levelNum;
+  platformDefs = levelNum === 2 ? level2Platforms : level1Platforms;
+
+  const startPlatform = platformDefs[levelNum === 2 ? 0 : 1];
   player.x = (startPlatform.x + startPlatform.w * 0.5) * width - player.w * 0.5;
   player.y = startPlatform.y * height - player.h;
   player.vx = 0;
@@ -522,11 +550,16 @@ function resetGame() {
   gameState.score = 0;
   gameState.altitude = 0;
   gameState.elapsed = 0;
+  gameState.timeLimit = 0;
+  gameState.timeLeft = 0;
   gameState.mode = GAME_STATES.PLAYING;
   gameState.tutorial.hypsometerAligned = false;
   gameState.tutorial.elevationMeasured = false;
   gameState.tutorial.polarityMatched = false;
   gameState.tutorial.completed = false;
+  gameState.level2.targetLeft = false;
+  gameState.level2.targetRight = false;
+  gameState.level2.completed = false;
 
   for (const orb of orbDefs) {
     orb.collected = false;
@@ -687,6 +720,25 @@ function updatePhysics(dt) {
     ) {
       gameState.tutorial.completed = true;
       gameState.score += 250;
+      if (gameState.score + gameState.altitude > gameState.bestScore) {
+        gameState.bestScore = gameState.score + gameState.altitude;
+      }
+    }
+  }
+
+  // Update Level 2 Dual Elevation Targets (split left/right lanes)
+  if (gameState.level === 2 && !gameState.level2.completed) {
+    const elev = getElevationAtY(player.y + player.h);
+    const centerNormX = (player.x + player.w * 0.5) / Math.max(1, width);
+    if (centerNormX < 0.5 && elev.meters >= 120) {
+      gameState.level2.targetLeft = true;
+    }
+    if (centerNormX >= 0.5 && elev.meters >= 180) {
+      gameState.level2.targetRight = true;
+    }
+    if (gameState.level2.targetLeft && gameState.level2.targetRight) {
+      gameState.level2.completed = true;
+      gameState.score += 400;
       if (gameState.score + gameState.altitude > gameState.bestScore) {
         gameState.bestScore = gameState.score + gameState.altitude;
       }
@@ -1380,18 +1432,19 @@ function drawHUD() {
   if (gameState.mode === GAME_STATES.PLAYING || gameState.mode === GAME_STATES.PAUSED) {
     ctx.textAlign = "right";
     ctx.fillStyle = "rgba(255, 230, 205, 0.92)";
-    ctx.fillText(`LVL 1  •  Score: ${gameState.score}   Max: ${gameState.altitude}m`, width - 18, 14);
+    ctx.fillText(`LVL ${gameState.level}  •  Score: ${gameState.score}   Max: ${gameState.altitude}m`, width - 18, 14);
     ctx.font = "500 11px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
     ctx.fillStyle = "rgba(255, 200, 155, 0.7)";
-    ctx.fillText("A/D: Move • Space: Jump • P: Pause • I/J/K/L: Hypsometer", width - 18, 34);
+    ctx.fillText("A/D: Move • Space: Jump • 1/2: Level • P: Pause", width - 18, 34);
 
-    // Compact Level 1 Tutorial checklist below elevation readout
+    // Compact objective checklist below elevation readout
     const tx = 16;
     const ty = 66;
     const tw = 248;
-    const th = 72;
+    const th = gameState.level === 2 ? 54 : 72;
+    const isDone = gameState.level === 2 ? gameState.level2.completed : gameState.tutorial.completed;
     ctx.fillStyle = "rgba(18, 11, 12, 0.72)";
-    ctx.strokeStyle = gameState.tutorial.completed
+    ctx.strokeStyle = isDone
       ? "rgba(120, 240, 170, 0.65)"
       : "rgba(255, 148, 66, 0.28)";
     ctx.lineWidth = 1;
@@ -1400,11 +1453,17 @@ function drawHUD() {
     ctx.fill();
     ctx.stroke();
 
-    const items = [
-      { done: gameState.tutorial.hypsometerAligned, label: "Align hypsometer (drag / I,J,K,L / H)" },
-      { done: gameState.tutorial.elevationMeasured, label: "Reach 100m elevation in a shaft" },
-      { done: gameState.tutorial.polarityMatched, label: "Use polarity bridge & collect an orb" },
-    ];
+    const items =
+      gameState.level === 2
+        ? [
+            { done: gameState.level2.targetLeft, label: "Left lane target: 120m elevation" },
+            { done: gameState.level2.targetRight, label: "Right lane target: 180m elevation" },
+          ]
+        : [
+            { done: gameState.tutorial.hypsometerAligned, label: "Align hypsometer (drag / I,J,K,L / H)" },
+            { done: gameState.tutorial.elevationMeasured, label: "Reach 100m elevation in a shaft" },
+            { done: gameState.tutorial.polarityMatched, label: "Use polarity bridge & collect an orb" },
+          ];
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
     ctx.font = "600 10px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
@@ -1414,12 +1473,16 @@ function drawHUD() {
       ctx.fillText(`${it.done ? "✓" : "○"} ${it.label}`, tx + 10, ty + 10 + i * 20);
     }
 
-    if (gameState.tutorial.completed) {
+    if (isDone) {
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#a8f5c4";
       ctx.font = "700 24px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-      ctx.fillText("Level 1 Complete! (+250)", width * 0.5, height * 0.2);
+      ctx.fillText(
+        gameState.level === 2 ? "Level 2 Complete! (+400)" : "Level 1 Complete! (+250) — Press 2",
+        width * 0.5,
+        height * 0.2
+      );
     }
   }
 
@@ -1483,6 +1546,12 @@ window.addEventListener("keydown", (e) => {
   }
   if (e.code === "KeyP" || e.code === "Escape") {
     togglePause();
+  }
+  if (e.code === "Digit1") {
+    resetGame(1);
+  }
+  if (e.code === "Digit2") {
+    resetGame(2);
   }
   if (e.code === "KeyH") {
     triggerHypsometerValve();

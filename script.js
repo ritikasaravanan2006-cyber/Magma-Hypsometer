@@ -1215,6 +1215,59 @@ function getPolarityBlockRects() {
 // Active opposite-polarity pairs detected each frame
 let matchedPolarityPairs = [];
 
+function updateBlockPhysics(dt) {
+  if (gameState.mode !== GAME_STATES.PLAYING) return;
+
+  const platforms = getPlatformRects();
+  const blockGravity = 980;
+
+  for (const b of polarityBlocks) {
+    if (b.vy === undefined) b.vy = 0;
+    if (b.vx === undefined) b.vx = 0;
+    if (b.grounded === undefined) b.grounded = false;
+
+    const bw = Math.max(30, b.w * width);
+    const bh = Math.max(30, b.h * height);
+    let px = b.x * width;
+    let py = b.y * height;
+    const prevBottom = py + bh;
+
+    // Apply gravity & horizontal damping
+    b.vy += blockGravity * dt;
+    b.vx *= b.grounded ? 0.78 : 0.94;
+    if (Math.abs(b.vx) < 2) b.vx = 0;
+
+    px += b.vx * dt;
+    py += b.vy * dt;
+
+    // Wall bounds
+    px = Math.max(10, Math.min(width - bw - 10, px));
+
+    // Land on basalt platforms
+    b.grounded = false;
+    const blockRect = { x: px, y: py, w: bw, h: bh };
+    for (const plat of platforms) {
+      if (b.vy >= 0 && prevBottom <= plat.y + 12 && rectsOverlap(blockRect, plat)) {
+        py = plat.y - bh;
+        b.vy = 0;
+        b.grounded = true;
+        break;
+      }
+    }
+
+    // Clamp just above lava floor if unsupported
+    const lavaY = height * 0.87;
+    if (py + bh > lavaY) {
+      py = lavaY - bh;
+      b.vy = 0;
+      b.grounded = true;
+    }
+
+    b.x = px / Math.max(1, width);
+    b.y = py / Math.max(1, height);
+  }
+}
+
 function updatePolarityMatching() {
   const blocks = getPolarityBlockRects();
   matchedPolarityPairs = [];
@@ -1825,6 +1878,7 @@ function gameLoop(now) {
   accumulator += frameDt;
   while (accumulator >= PHYSICS.fixedDt) {
     updatePhysics(PHYSICS.fixedDt);
+    updateBlockPhysics(PHYSICS.fixedDt);
     accumulator -= PHYSICS.fixedDt;
   }
   updateHypsometer(frameDt, time);

@@ -2033,24 +2033,52 @@ function drawStartMenu() {
     ctx.font = "500 16px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
     ctx.fillText("Press P to Resume", width / 2, height * 0.54);
   } else if (gameState.mode === GAME_STATES.GAME_OVER) {
-    ctx.fillStyle = "rgba(20, 4, 2, 0.58)";
+    ctx.fillStyle = "rgba(20, 4, 2, 0.68)";
     ctx.fillRect(0, 0, width, height);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillStyle = "#ffb380";
-    ctx.font = "700 36px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-    ctx.fillText(gameState.failReason || "Melted in the Lava!", width / 2, height * 0.4);
+    ctx.fillStyle = "#ff9970";
+    ctx.font = "700 38px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText(gameState.failReason || "Melted in the Lava!", width / 2, height * 0.34);
 
     ctx.fillStyle = "#ffe6cc";
     ctx.font = "500 18px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
     ctx.fillText(
-      `Score: ${gameState.score}  •  Max Altitude: ${gameState.altitude}m  •  Best: ${gameState.bestScore}`,
+      `LVL ${gameState.level}  •  Score: ${gameState.score}  •  Max Altitude: ${gameState.altitude}m`,
       width / 2,
-      height * 0.49
+      height * 0.44
     );
-    ctx.fillStyle = "rgba(255, 210, 165, 0.9)";
-    ctx.font = "500 16px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-    ctx.fillText("Press Enter, Space, or Click to Restart", width / 2, height * 0.58);
+    ctx.fillStyle = "rgba(255, 210, 165, 0.85)";
+    ctx.font = "500 15px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText(`Best: ${gameState.bestScore}`, width / 2, height * 0.5);
+
+    // Instant Retry & Main Menu buttons
+    const bw = 180;
+    const bh = 40;
+    const rx = width * 0.5 - bw - 10;
+    const mx = width * 0.5 + 10;
+    const by = height * 0.58;
+
+    ctx.fillStyle = "#b8400e";
+    ctx.strokeStyle = "rgba(255, 198, 110, 0.9)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(rx, by, bw, bh, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "rgba(34, 18, 16, 0.9)";
+    ctx.strokeStyle = "rgba(255, 148, 72, 0.5)";
+    ctx.beginPath();
+    ctx.roundRect(mx, by, bw, bh, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#fff5e6";
+    ctx.font = "700 14px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText("RETRY", rx + bw * 0.5, by + bh * 0.5);
+    ctx.fillStyle = "#ffe2c6";
+    ctx.fillText("MAIN MENU", mx + bw * 0.5, by + bh * 0.5);
   }
   ctx.restore();
 }
@@ -2232,7 +2260,17 @@ canvas.addEventListener("click", (e) => {
   }
 
   if (gameState.mode === GAME_STATES.GAME_OVER) {
-    resetGame();
+    const bw = 180;
+    const bh = 40;
+    const rx = width * 0.5 - bw - 10;
+    const mx = width * 0.5 + 10;
+    const by = height * 0.58;
+    if (p.x >= mx && p.x <= mx + bw && p.y >= by && p.y <= by + bh) {
+      gameState.mode = GAME_STATES.TITLE;
+      gameState.menuView = "MAIN";
+      return;
+    }
+    resetGame(gameState.level);
   }
 });
 

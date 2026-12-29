@@ -973,6 +973,66 @@ function getPolarityBlockRects() {
   }));
 }
 
+// Active opposite-polarity pairs detected each frame
+let matchedPolarityPairs = [];
+
+function updatePolarityMatching() {
+  const blocks = getPolarityBlockRects();
+  matchedPolarityPairs = [];
+
+  for (const b of polarityBlocks) {
+    b.matched = false;
+  }
+
+  for (let i = 0; i < blocks.length; i++) {
+    for (let j = i + 1; j < blocks.length; j++) {
+      const a = blocks[i];
+      const b = blocks[j];
+      if (a.polarity === b.polarity) continue; // only opposite polarities match
+
+      const ax = a.px + a.pw * 0.5;
+      const ay = a.py + a.ph * 0.5;
+      const bx = b.px + b.pw * 0.5;
+      const by = b.py + b.ph * 0.5;
+      const dist = Math.hypot(ax - bx, ay - by);
+      const matchThreshold = Math.max(a.pw, b.pw) * 2.4;
+
+      if (dist <= matchThreshold) {
+        polarityBlocks[i].matched = true;
+        polarityBlocks[j].matched = true;
+        matchedPolarityPairs.push({ ax, ay, bx, by });
+      }
+    }
+  }
+}
+
+function drawPolarityMatches(time) {
+  if (matchedPolarityPairs.length === 0) return;
+
+  ctx.save();
+  for (const pair of matchedPolarityPairs) {
+    const midX = (pair.ax + pair.bx) * 0.5;
+    const midY = (pair.ay + pair.by) * 0.5 + Math.sin(time * 6) * 4;
+
+    // Outer magnetic glow arc
+    ctx.strokeStyle = "rgba(255, 232, 160, 0.35)";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(pair.ax, pair.ay);
+    ctx.quadraticCurveTo(midX, midY, pair.bx, pair.by);
+    ctx.stroke();
+
+    // Inner bright polarity link
+    ctx.strokeStyle = "rgba(210, 250, 255, 0.92)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(pair.ax, pair.ay);
+    ctx.quadraticCurveTo(midX, midY, pair.bx, pair.by);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawPolarityBlocks(time) {
   const blocks = getPolarityBlockRects();
   const pulse = 0.78 + 0.22 * Math.sin(time * 3.2);
@@ -1411,6 +1471,7 @@ function gameLoop(now) {
     accumulator -= PHYSICS.fixedDt;
   }
   updateHypsometer(frameDt, time);
+  updatePolarityMatching();
 
   drawCavernBackdrop(time);
   drawVerticalShafts(time);
@@ -1419,6 +1480,7 @@ function gameLoop(now) {
   drawBasaltColumns();
   drawCavernCeilingAndWalls();
   drawPlatforms();
+  drawPolarityMatches(time);
   drawPolarityBlocks(time);
   drawOrbs(time);
   if (gameState.mode !== GAME_STATES.TITLE) {

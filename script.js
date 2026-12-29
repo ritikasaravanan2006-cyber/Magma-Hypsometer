@@ -667,17 +667,38 @@ const hypsometer = {
   hoverY: null,
   isHovering: false,
   steam: [],
+  // Movement & alignment controls
+  offsetX: 0,
+  offsetY: 0,
+  isDragging: false,
+  dragOffsetX: 0,
+  dragOffsetY: 0,
+  aligned: false,
 };
 
 function getHypsometerBounds() {
   const w = Math.min(118, Math.max(92, width * 0.13));
   const h = Math.min(290, Math.max(200, height * 0.48));
-  return {
-    x: width - w - 22,
-    y: height * 0.22,
-    w,
-    h,
-  };
+  const baseX = width - w - 22;
+  const baseY = height * 0.22;
+  const x = Math.max(12, Math.min(width - w - 12, baseX + hypsometer.offsetX));
+  const y = Math.max(height * 0.08, Math.min(height * 0.84 - h, baseY + hypsometer.offsetY));
+  return { x, y, w, h };
+}
+
+function resetHypsometerAlignment() {
+  hypsometer.offsetX = 0;
+  hypsometer.offsetY = 0;
+}
+
+function moveHypsometer(dx, dy) {
+  const b = getHypsometerBounds();
+  const baseX = width - b.w - 22;
+  const baseY = height * 0.22;
+  const nextX = Math.max(12, Math.min(width - b.w - 12, b.x + dx));
+  const nextY = Math.max(height * 0.08, Math.min(height * 0.84 - b.h, b.y + dy));
+  hypsometer.offsetX = nextX - baseX;
+  hypsometer.offsetY = nextY - baseY;
 }
 
 function updateHypsometer(dt, time) {
@@ -1015,6 +1036,13 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "KeyH") {
     triggerHypsometerValve();
   }
+  // Keyboard controls for hypsometer movement & alignment
+  const nudge = e.shiftKey ? 20 : 8;
+  if (e.code === "KeyJ" || e.code === "BracketLeft") moveHypsometer(-nudge, 0);
+  if (e.code === "KeyL" || e.code === "BracketRight") moveHypsometer(nudge, 0);
+  if (e.code === "KeyI") moveHypsometer(0, -nudge);
+  if (e.code === "KeyK") moveHypsometer(0, nudge);
+  if (e.code === "KeyR") resetHypsometerAlignment();
 });
 
 window.addEventListener("keyup", (e) => {
@@ -1031,22 +1059,65 @@ function getCanvasPointer(e) {
   };
 }
 
+let pointerMovedDuringDrag = false;
+
+canvas.addEventListener("mousedown", (e) => {
+  const p = getCanvasPointer(e);
+  const b = getHypsometerBounds();
+  if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) {
+    hypsometer.isDragging = true;
+    hypsometer.dragOffsetX = p.x - b.x;
+    hypsometer.dragOffsetY = p.y - b.y;
+    pointerMovedDuringDrag = false;
+    canvas.style.cursor = "grabbing";
+  }
+});
+
+window.addEventListener("mouseup", () => {
+  if (hypsometer.isDragging) {
+    hypsometer.isDragging = false;
+    canvas.style.cursor = hypsometer.isHovering ? "grab" : "default";
+  }
+});
+
 canvas.addEventListener("mousemove", (e) => {
   const p = getCanvasPointer(e);
   const b = getHypsometerBounds();
+
+  if (hypsometer.isDragging) {
+    const baseX = width - b.w - 22;
+    const baseY = height * 0.22;
+    const targetX = Math.max(12, Math.min(width - b.w - 12, p.x - hypsometer.dragOffsetX));
+    const targetY = Math.max(height * 0.08, Math.min(height * 0.84 - b.h, p.y - hypsometer.dragOffsetY));
+    if (Math.abs(targetX - b.x) > 2 || Math.abs(targetY - b.y) > 2) {
+      pointerMovedDuringDrag = true;
+    }
+    hypsometer.offsetX = targetX - baseX;
+    hypsometer.offsetY = targetY - baseY;
+    hypsometer.hoverY = p.y;
+    hypsometer.isHovering = true;
+    return;
+  }
+
   hypsometer.isHovering =
     p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
   hypsometer.hoverY = hypsometer.isHovering ? p.y : null;
-  canvas.style.cursor = hypsometer.isHovering ? "pointer" : "default";
+  canvas.style.cursor = hypsometer.isHovering ? "grab" : "default";
 });
 
 canvas.addEventListener("mouseleave", () => {
-  hypsometer.isHovering = false;
-  hypsometer.hoverY = null;
-  canvas.style.cursor = "default";
+  if (!hypsometer.isDragging) {
+    hypsometer.isHovering = false;
+    hypsometer.hoverY = null;
+    canvas.style.cursor = "default";
+  }
 });
 
 canvas.addEventListener("click", (e) => {
+  if (pointerMovedDuringDrag) {
+    pointerMovedDuringDrag = false;
+    return;
+  }
   const p = getCanvasPointer(e);
   const b = getHypsometerBounds();
   const hitHypsometer =

@@ -1215,6 +1215,47 @@ function getPolarityBlockRects() {
 // Active opposite-polarity pairs detected each frame
 let matchedPolarityPairs = [];
 
+// Collision feedback bursts (sparks & dust on impact)
+const collisionBursts = [];
+
+function spawnCollisionBurst(x, y, color = "#ffd082", count = 6) {
+  for (let i = 0; i < count; i++) {
+    collisionBursts.push({
+      x,
+      y,
+      vx: (Math.random() - 0.5) * 140,
+      vy: -30 - Math.random() * 90,
+      r: 1.5 + Math.random() * 2.2,
+      life: 0.35 + Math.random() * 0.2,
+      maxLife: 0.55,
+      color,
+    });
+  }
+}
+
+function updateCollisionBursts(dt) {
+  for (let i = collisionBursts.length - 1; i >= 0; i--) {
+    const p = collisionBursts[i];
+    p.vy += 320 * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.life -= dt;
+    if (p.life <= 0) collisionBursts.splice(i, 1);
+  }
+}
+
+function drawCollisionBursts() {
+  for (const p of collisionBursts) {
+    const a = Math.max(0, p.life / p.maxLife);
+    ctx.fillStyle = p.color;
+    ctx.globalAlpha = a;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
 function updateBlockPhysics(dt) {
   if (gameState.mode !== GAME_STATES.PLAYING) return;
 
@@ -1248,11 +1289,26 @@ function updateBlockPhysics(dt) {
     const blockRect = { x: px, y: py, w: bw, h: bh };
     for (const plat of platforms) {
       if (b.vy >= 0 && prevBottom <= plat.y + 12 && rectsOverlap(blockRect, plat)) {
+        if (b.vy > 180) {
+          spawnCollisionBurst(px + bw * 0.5, plat.y, b.polarity === "+" ? "#ffcc66" : "#8be6ff", 7);
+        }
         py = plat.y - bh;
         b.vy = 0;
         b.grounded = true;
         break;
       }
+    }
+
+    // Falling-block detection against the player
+    if (b.vy > 120 && rectsOverlap(blockRect, player)) {
+      spawnCollisionBurst(
+        player.x + player.w * 0.5,
+        player.y,
+        "#ff9966",
+        8
+      );
+      player.vy = Math.max(player.vy, 160);
+      player.vx += (player.x + player.w * 0.5 < px + bw * 0.5 ? -1 : 1) * 180;
     }
 
     // Clamp just above lava floor if unsupported
@@ -1884,6 +1940,7 @@ function gameLoop(now) {
   updateHypsometer(frameDt, time);
   updatePolarityMatching();
   updateBasaltVents(time);
+  updateCollisionBursts(frameDt);
 
   drawCavernBackdrop(time);
   drawVerticalShafts(time);
@@ -1904,6 +1961,7 @@ function gameLoop(now) {
   drawBasaltRocks();
   drawFallingDust(frameDt, time);
   drawEmbers(frameDt, time);
+  drawCollisionBursts();
   drawVolcanicLighting(time);
   drawHypsometer(time);
   drawHUD();

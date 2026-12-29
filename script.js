@@ -605,9 +605,9 @@ function updatePhysics(dt) {
     if (player.vy < 0) player.vy = 0;
   }
 
-  // Platform collision detection (landing from above)
+  // Platform & stable polarity bridge collision detection (landing from above)
   player.onGround = false;
-  const platforms = getPlatformRects();
+  const platforms = getPlatformRects().concat(getActiveBridges());
   for (const plat of platforms) {
     if (
       player.vy >= 0 &&
@@ -1004,6 +1004,61 @@ function updatePolarityMatching() {
       }
     }
   }
+}
+
+function getActiveBridges() {
+  return matchedPolarityPairs.map((pair) => {
+    const leftX = Math.min(pair.ax, pair.bx);
+    const rightX = Math.max(pair.ax, pair.bx);
+    const bridgeY = Math.min(pair.ay, pair.by) - 4;
+    return {
+      x: leftX,
+      y: bridgeY,
+      w: Math.max(20, rightX - leftX),
+      h: 12,
+    };
+  });
+}
+
+function drawBridges(time) {
+  const bridges = getActiveBridges();
+  if (bridges.length === 0) return;
+
+  const shimmer = 0.78 + 0.22 * Math.sin(time * 4.5);
+  ctx.save();
+  for (const br of bridges) {
+    // Under-glow beneath the bridge deck
+    ctx.fillStyle = `rgba(120, 232, 255, ${0.18 * shimmer})`;
+    ctx.fillRect(br.x - 2, br.y - 3, br.w + 4, br.h + 8);
+
+    // Solid bridge deck
+    const deckGrad = ctx.createLinearGradient(br.x, br.y, br.x + br.w, br.y);
+    deckGrad.addColorStop(0, "rgba(255, 190, 82, 0.92)");
+    deckGrad.addColorStop(0.5, "rgba(215, 248, 255, 0.95)");
+    deckGrad.addColorStop(1, "rgba(88, 218, 255, 0.92)");
+    ctx.fillStyle = deckGrad;
+    ctx.beginPath();
+    ctx.roundRect(br.x, br.y, br.w, br.h, 4);
+    ctx.fill();
+
+    // Top walkable highlight line
+    ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+    ctx.fillRect(br.x + 2, br.y + 1, br.w - 4, 2);
+
+    // Dark structural border
+    ctx.strokeStyle = "rgba(18, 28, 36, 0.8)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(br.x, br.y, br.w, br.h, 4);
+    ctx.stroke();
+
+    // End-cap anchor pylons
+    ctx.fillStyle = "#ffcf70";
+    ctx.fillRect(br.x - 3, br.y - 2, 6, br.h + 4);
+    ctx.fillStyle = "#7be0ff";
+    ctx.fillRect(br.x + br.w - 3, br.y - 2, 6, br.h + 4);
+  }
+  ctx.restore();
 }
 
 function drawPolarityMatches(time) {
@@ -1481,6 +1536,7 @@ function gameLoop(now) {
   drawCavernCeilingAndWalls();
   drawPlatforms();
   drawPolarityMatches(time);
+  drawBridges(time);
   drawPolarityBlocks(time);
   drawOrbs(time);
   if (gameState.mode !== GAME_STATES.TITLE) {

@@ -674,7 +674,17 @@ const hypsometer = {
   dragOffsetX: 0,
   dragOffsetY: 0,
   aligned: false,
+  // Measurement adjustment feedback
+  feedbackText: "",
+  feedbackTimer: 0,
+  pulseTimer: 0,
 };
+
+function setHypsometerFeedback(text, pulse = false) {
+  hypsometer.feedbackText = text;
+  hypsometer.feedbackTimer = 1.4;
+  if (pulse) hypsometer.pulseTimer = 0.55;
+}
 
 function getHypsometerBounds() {
   const w = Math.min(118, Math.max(92, width * 0.13));
@@ -689,6 +699,7 @@ function getHypsometerBounds() {
 function resetHypsometerAlignment() {
   hypsometer.offsetX = 0;
   hypsometer.offsetY = 0;
+  setHypsometerFeedback("Alignment Reset", true);
 }
 
 function moveHypsometer(dx, dy) {
@@ -699,6 +710,7 @@ function moveHypsometer(dx, dy) {
   const nextY = Math.max(height * 0.08, Math.min(height * 0.84 - b.h, b.y + dy));
   hypsometer.offsetX = nextX - baseX;
   hypsometer.offsetY = nextY - baseY;
+  setHypsometerFeedback(`Pos: ${Math.round(hypsometer.offsetX)}, ${Math.round(hypsometer.offsetY)}`);
 }
 
 function updateHypsometer(dt, time) {
@@ -713,6 +725,12 @@ function updateHypsometer(dt, time) {
 
   if (hypsometer.ventTimer > 0) {
     hypsometer.ventTimer = Math.max(0, hypsometer.ventTimer - dt);
+  }
+  if (hypsometer.feedbackTimer > 0) {
+    hypsometer.feedbackTimer = Math.max(0, hypsometer.feedbackTimer - dt);
+  }
+  if (hypsometer.pulseTimer > 0) {
+    hypsometer.pulseTimer = Math.max(0, hypsometer.pulseTimer - dt);
   }
 
   // Update steam puffs released from the pressure valve
@@ -729,6 +747,7 @@ function updateHypsometer(dt, time) {
 function triggerHypsometerValve() {
   hypsometer.valveOpen = !hypsometer.valveOpen;
   hypsometer.ventTimer = 0.7;
+  setHypsometerFeedback(hypsometer.valveOpen ? "Valve Opened" : "Valve Sealed", true);
   const b = getHypsometerBounds();
   for (let i = 0; i < 8; i++) {
     hypsometer.steam.push({
@@ -890,6 +909,44 @@ function drawHypsometer(time) {
     ctx.beginPath();
     ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  // Calibration pulse outline on interaction
+  if (hypsometer.pulseTimer > 0) {
+    const t = hypsometer.pulseTimer / 0.55;
+    const expand = (1 - t) * 10;
+    ctx.strokeStyle = `rgba(255, 215, 115, ${t * 0.8})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(b.x - expand, b.y - expand, b.w + expand * 2, b.h + expand * 2, 12);
+    ctx.stroke();
+  }
+
+  // Measurement adjustment feedback badge
+  if (hypsometer.feedbackTimer > 0 && hypsometer.feedbackText) {
+    const alpha = Math.min(1, hypsometer.feedbackTimer / 0.4);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = "600 10px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    const textW = ctx.measureText(hypsometer.feedbackText).width;
+    const badgeW = textW + 14;
+    const badgeH = 20;
+    const badgeX = b.x + b.w * 0.5 - badgeW * 0.5;
+    const badgeY = Math.max(8, b.y - 26);
+
+    ctx.fillStyle = "rgba(24, 15, 14, 0.9)";
+    ctx.strokeStyle = "rgba(255, 182, 85, 0.7)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#ffe6bd";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(hypsometer.feedbackText, badgeX + badgeW * 0.5, badgeY + badgeH * 0.5);
+    ctx.restore();
   }
 
   ctx.restore();

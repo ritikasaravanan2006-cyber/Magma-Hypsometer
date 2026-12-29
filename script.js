@@ -551,6 +551,7 @@ const GAME_STATES = {
 
 const gameState = {
   mode: GAME_STATES.TITLE,
+  menuView: "MAIN", // "MAIN" | "INSTRUCTIONS" | "CONTROLS"
   level: 1,
   score: 0,
   bestScore: 0,
@@ -1841,16 +1842,137 @@ function drawHUD() {
     }
   }
 
-  if (gameState.mode === GAME_STATES.TITLE) {
+function getStartMenuButtons() {
+  const btnW = Math.min(220, Math.max(170, width * 0.24));
+  const btnH = 42;
+  const cx = width * 0.5 - btnW * 0.5;
+  const startY = height * 0.44;
+  const gap = 54;
+
+  if (gameState.menuView !== "MAIN") {
+    return [
+      { id: "BACK", label: "BACK", x: cx, y: height * 0.72, w: btnW, h: btnH },
+    ];
+  }
+
+  return [
+    { id: "PLAY", label: "PLAY", x: cx, y: startY, w: btnW, h: btnH },
+    { id: "INSTRUCTIONS", label: "INSTRUCTIONS", x: cx, y: startY + gap, w: btnW, h: btnH },
+    { id: "CONTROLS", label: "CONTROLS", x: cx, y: startY + gap * 2, w: btnW, h: btnH },
+  ];
+}
+
+let hoveredMenuBtn = null;
+
+function drawStartMenu() {
+  // Subtle dark volcanic backdrop overlay
+  ctx.fillStyle = "rgba(10, 5, 6, 0.55)";
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  // Glowing title
+  ctx.fillStyle = "#ffe6cc";
+  ctx.font = "700 42px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.fillText("Magma Hypsometer", width * 0.5, height * 0.28);
+
+  ctx.fillStyle = "rgba(255, 190, 120, 0.85)";
+  ctx.font = "500 14px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  ctx.fillText("Volcanic Elevation & Polarity Puzzle", width * 0.5, height * 0.35);
+
+  if (gameState.menuView === "INSTRUCTIONS") {
+    const pw = Math.min(480, width - 48);
+    const ph = 180;
+    const px = width * 0.5 - pw * 0.5;
+    const py = height * 0.41;
+
+    ctx.fillStyle = "rgba(22, 13, 13, 0.9)";
+    ctx.strokeStyle = "rgba(255, 148, 66, 0.55)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(px, py, pw, ph, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    const lines = [
+      "1. Align the basalt-crust hypsometer to calibrate readings.",
+      "2. Climb vertical shafts to measure accurate elevation steps.",
+      "3. Pair opposite polarity blocks (+ and −) to form stable bridges.",
+      "4. Collect thermal orbs & beat Level 2 before time expires.",
+      "5. Avoid the glowing lava pool and erupting basalt vents.",
+    ];
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#ffe6cc";
+    ctx.font = "500 13px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    lines.forEach((line, i) => {
+      ctx.fillText(line, px + 22, py + 32 + i * 28);
+    });
+  } else if (gameState.menuView === "CONTROLS") {
+    const pw = Math.min(460, width - 48);
+    const ph = 180;
+    const px = width * 0.5 - pw * 0.5;
+    const py = height * 0.41;
+
+    ctx.fillStyle = "rgba(22, 13, 13, 0.9)";
+    ctx.strokeStyle = "rgba(255, 148, 66, 0.55)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(px, py, pw, ph, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    const rows = [
+      ["A / D or Arrows", "Move explorer left / right"],
+      ["Space / W / Up", "Jump across basalt ledges"],
+      ["Drag / I,J,K,L", "Move & align hypsometer"],
+      ["H / Click Valve", "Toggle pressure calibration valve"],
+      ["1 / 2  •  P  •  R", "Switch level • Pause • Reset alignment"],
+    ];
+    ctx.font = "600 12px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    rows.forEach(([key, desc], i) => {
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#ffca7a";
+      ctx.fillText(key, px + 22, py + 32 + i * 28);
+      ctx.fillStyle = "#ffe8d6";
+      ctx.fillText(desc, px + 175, py + 32 + i * 28);
+    });
+  }
+
+  // Render buttons
+  const buttons = getStartMenuButtons();
+  for (const btn of buttons) {
+    const isHover = hoveredMenuBtn === btn.id;
+    const isPrimary = btn.id === "PLAY";
+
+    ctx.fillStyle = isPrimary
+      ? isHover
+        ? "#e85d17"
+        : "#b8400e"
+      : isHover
+        ? "rgba(68, 34, 24, 0.95)"
+        : "rgba(32, 18, 16, 0.88)";
+    ctx.strokeStyle = isHover
+      ? "rgba(255, 224, 130, 0.95)"
+      : isPrimary
+        ? "rgba(255, 182, 85, 0.85)"
+        : "rgba(255, 140, 62, 0.45)";
+    ctx.lineWidth = isHover ? 2 : 1.5;
+    ctx.beginPath();
+    ctx.roundRect(btn.x, btn.y, btn.w, btn.h, 8);
+    ctx.fill();
+    ctx.stroke();
+
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillStyle = "#ffe6cc";
-    ctx.font = "700 40px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-    ctx.fillText("Magma Hypsometer", width / 2, height * 0.36);
+    ctx.fillStyle = isPrimary ? "#fff5e6" : "#ffe2c6";
+    ctx.font = "700 14px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    ctx.fillText(btn.label, btn.x + btn.w * 0.5, btn.y + btn.h * 0.5);
+  }
+}
 
-    ctx.fillStyle = "rgba(255, 210, 165, 0.9)";
-    ctx.font = "500 18px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-    ctx.fillText("Press Enter, Space, or Click to Start", width / 2, height * 0.46);
+  if (gameState.mode === GAME_STATES.TITLE) {
+    drawStartMenu();
   } else if (gameState.mode === GAME_STATES.PAUSED) {
     ctx.fillStyle = "rgba(8, 4, 5, 0.5)";
     ctx.fillRect(0, 0, width, height);
@@ -1900,7 +2022,11 @@ window.addEventListener("keydown", (e) => {
     resetGame();
   }
   if (e.code === "KeyP" || e.code === "Escape") {
-    togglePause();
+    if (gameState.mode === GAME_STATES.TITLE && gameState.menuView !== "MAIN") {
+      gameState.menuView = "MAIN";
+    } else {
+      togglePause();
+    }
   }
   if (e.code === "Digit1") {
     resetGame(1);
@@ -1974,6 +2100,19 @@ canvas.addEventListener("mousemove", (e) => {
     return;
   }
 
+  if (gameState.mode === GAME_STATES.TITLE) {
+    const buttons = getStartMenuButtons();
+    hoveredMenuBtn = null;
+    for (const btn of buttons) {
+      if (p.x >= btn.x && p.x <= btn.x + btn.w && p.y >= btn.y && p.y <= btn.y + btn.h) {
+        hoveredMenuBtn = btn.id;
+        break;
+      }
+    }
+    canvas.style.cursor = hoveredMenuBtn ? "pointer" : "default";
+    return;
+  }
+
   hypsometer.isHovering =
     p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
   hypsometer.hoverY = hypsometer.isHovering ? p.y : null;
@@ -1998,12 +2137,32 @@ canvas.addEventListener("click", (e) => {
   const hitHypsometer =
     p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
 
+  if (gameState.mode === GAME_STATES.TITLE) {
+    const buttons = getStartMenuButtons();
+    for (const btn of buttons) {
+      if (p.x >= btn.x && p.x <= btn.x + btn.w && p.y >= btn.y && p.y <= btn.y + btn.h) {
+        if (btn.id === "PLAY") {
+          gameState.menuView = "MAIN";
+          resetGame(1);
+        } else if (btn.id === "INSTRUCTIONS") {
+          gameState.menuView = "INSTRUCTIONS";
+        } else if (btn.id === "CONTROLS") {
+          gameState.menuView = "CONTROLS";
+        } else if (btn.id === "BACK") {
+          gameState.menuView = "MAIN";
+        }
+        return;
+      }
+    }
+    return;
+  }
+
   if (hitHypsometer) {
     triggerHypsometerValve();
     return;
   }
 
-  if (gameState.mode === GAME_STATES.TITLE || gameState.mode === GAME_STATES.GAME_OVER) {
+  if (gameState.mode === GAME_STATES.GAME_OVER) {
     resetGame();
   }
 });
